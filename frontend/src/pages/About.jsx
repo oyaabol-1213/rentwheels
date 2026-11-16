@@ -10,10 +10,10 @@ const SERVICES = [
 ];
 
 const TEAM = [
-  { name: "Ian Anjelo Sabas", image: "man.jpg" },
-  { name: "Athenna Mae Replan", image: "women.jpg" },
-  { name: "Other One", image: "women.jpg" },
-  { name: "Other Two", image: "man.jpg" },
+  { name: "Ian Anjelo Sabas", image: "bayani.jpg" },
+  { name: "Athenna Mae Replan", image: "barbie.jpg" },
+  { name: "Lourdes Indaya", image: "women.jpg" },
+  { name: "Owen Joseph Baranquil", image: "man.jpg" },
 ];
 
 // Public About page: service descriptions, company information, and team.
