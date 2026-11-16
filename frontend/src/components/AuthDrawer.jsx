@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext.jsx";
 import { errorMessage } from "../api.js";
+import PasswordInput from "./PasswordInput.jsx";
 
 const EMPTY_SIGNUP = { name: "", phone: "", email: "", password: "", confirm: "" };
 const SLIDE_MS = 500; // must match the animation time in app.css (.rw-card-* and .rw-overlay-*)
@@ -195,7 +196,7 @@ export default function AuthDrawer() {
             <div style={{ "--i": 5 }} className="rw-auth-item">
               <label className="block text-sm font-medium text-slate-700">
                 Password
-                <input className={`mt-1.5 ${formInput}`} type="password" required autoComplete="current-password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} />
+                <PasswordInput className={`mt-1.5 ${formInput}`} label="Password" required autoComplete="current-password" value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} />
               </label>
               <div className="mt-2 flex justify-end">
                 <button type="button" onClick={() => { closeDrawer(); navigate("/forgot-password"); }} className="text-sm font-medium text-orange-700 underline-offset-2 transition hover:text-orange-900 hover:underline">Forgot password?</button>
@@ -233,8 +234,12 @@ export default function AuthDrawer() {
             <input style={{ "--i": 4 }} ref={signupNameRef} className={`rw-auth-item ${formInput}`} type="text" placeholder="Full name" autoComplete="name" required value={signupForm.name} onChange={(e) => setSignupForm({ ...signupForm, name: e.target.value })} />
             <input style={{ "--i": 5 }} className={`rw-auth-item ${formInput}`} type="tel" placeholder="Phone number" autoComplete="tel" value={signupForm.phone} onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })} />
             <input style={{ "--i": 6 }} className={`rw-auth-item ${formInput}`} type="email" placeholder="Email" autoComplete="email" required value={signupForm.email} onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })} />
-            <input style={{ "--i": 7 }} className={`rw-auth-item ${formInput}`} type="password" placeholder="Password (at least 6 characters)" autoComplete="new-password" minLength={6} required value={signupForm.password} onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })} />
-            <input style={{ "--i": 8 }} className={`rw-auth-item ${formInput}`} type="password" placeholder="Confirm password" autoComplete="new-password" required value={signupForm.confirm} onChange={(e) => setSignupForm({ ...signupForm, confirm: e.target.value })} />
+            <div style={{ "--i": 7 }} className="rw-auth-item">
+              <PasswordInput className={formInput} label="Password" placeholder="Password (at least 6 characters)" autoComplete="new-password" minLength={6} required value={signupForm.password} onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })} />
+            </div>
+            <div style={{ "--i": 8 }} className="rw-auth-item">
+              <PasswordInput className={formInput} label="Confirm password" placeholder="Confirm password" autoComplete="new-password" required value={signupForm.confirm} onChange={(e) => setSignupForm({ ...signupForm, confirm: e.target.value })} />
+            </div>
             <div style={{ "--i": 9 }} className="rw-auth-item">
               <button type="submit" disabled={busy} className={submitButton}>{busy ? "Please wait…" : "Create account"}</button>
             </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useDocumentTitle } from "../hooks.js";
+import PasswordInput from "../components/PasswordInput.jsx";
 
 // Set a new password using the short-lived token issued after code verification.
 export default function ResetPassword() {
@@ -61,9 +62,9 @@ export default function ResetPassword() {
           <form onSubmit={submit} className="mt-7 space-y-4">
             <label className="block text-sm font-medium text-slate-700">
               New password
-              <input
+              <PasswordInput
                 className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-100"
-                type="password"
+                label="New password"
                 autoComplete="new-password"
                 minLength={6}
                 required
@@ -73,9 +74,9 @@ export default function ResetPassword() {
             </label>
             <label className="block text-sm font-medium text-slate-700">
               Confirm new password
-              <input
+              <PasswordInput
                 className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-orange-500 focus:ring-4 focus:ring-orange-100"
-                type="password"
+                label="Confirm new password"
                 autoComplete="new-password"
                 minLength={6}
                 required
