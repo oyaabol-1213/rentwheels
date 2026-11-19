@@ -57,7 +57,7 @@ export default function Home() {
       setReviewOpen(false);
       setReviewText("");
       await loadReviews();
-      setNotice("Thank you for sharing your review.");
+      setNotice("Thank you for sharing your review. It will appear after admin approval.");
     } catch (error) {
       setNotice(errorMessage(error));
     } finally {
@@ -79,7 +79,7 @@ export default function Home() {
             <p style={{ animationDelay: "200ms" }} className="rw-fade-up mt-5 max-w-xl text-lg text-white/80">Discover Bicol on your terms with dependable vehicles, friendly local service, and flexible tour options.</p>
             <div style={{ animationDelay: "300ms" }} className="rw-fade-up mt-8 flex flex-wrap gap-3">
               <Link to="/vehicles" className="rw-btn rounded-full bg-orange-600 px-6 py-3 font-semibold text-white shadow-lg shadow-orange-950/20 hover:bg-orange-700 hover:shadow-orange-600/40">Browse vehicles</Link>
-              <Link to="/tour-van" className="rw-btn rounded-full border border-white/50 bg-white/10 px-6 py-3 font-semibold text-white backdrop-blur hover:bg-white/20">Plan a Bicol tour</Link>
+              <Link to="/tour-van" className="rw-btn rounded-full border border-white/50 bg-white/15 px-6 py-3 font-semibold text-white hover:bg-white/25">Plan a Bicol tour</Link>
             </div>
           </div>
         </section>
@@ -93,12 +93,12 @@ export default function Home() {
           <div className="mt-7 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             {FEATURED.map((vehicle, index) => (
               <Reveal key={vehicle.name} delay={index * 90} className="h-full">
-                <article className="group flex h-full flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-2 hover:border-orange-200 hover:shadow-xl hover:shadow-orange-900/10">
+                <article className="rw-lift group flex h-full flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm hover:border-orange-200">
                   <div className="relative h-48 overflow-hidden bg-slate-100">
-                    <img className="h-full w-full object-cover transition duration-700 group-hover:scale-110" src={`/needs/${vehicle.img}`} alt={vehicle.name} />
+                    <img className="h-full w-full object-cover transition duration-300 group-hover:scale-105" src={`/needs/${vehicle.img}`} alt={vehicle.name} loading="lazy" decoding="async" />
                     <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/60 to-transparent" />
                     <span className={`absolute left-3 top-3 rounded-full bg-gradient-to-r ${vehicle.tagClass} px-3 py-1 text-xs font-bold text-white shadow-md`}>{vehicle.tag}</span>
-                    <span className="absolute bottom-3 right-3 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-slate-700 backdrop-blur">{vehicle.kind}</span>
+                    <span className="absolute bottom-3 right-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-slate-700">{vehicle.kind}</span>
                   </div>
                   <div className="flex flex-1 flex-col p-5">
                     <h3 className="text-lg font-bold text-slate-900 transition-colors group-hover:text-orange-700">{vehicle.name}</h3>
@@ -127,12 +127,14 @@ export default function Home() {
           <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-2xl text-center"><p className="text-xs font-bold uppercase tracking-[0.25em] text-orange-600">Travel with confidence</p><h2 className="mt-2 text-3xl font-bold text-slate-950">Why choose RentWheels?</h2></div>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {BENEFITS.map(([image, title, description]) => (
-                <article key={title} className="group rounded-2xl border border-orange-100 bg-white p-5 text-center shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg hover:shadow-orange-900/10">
-                  <img className="mx-auto h-16 w-16 object-contain transition duration-300 group-hover:scale-110" src={`/needs/${image}`} alt="" />
+              {BENEFITS.map(([image, title, description], index) => (
+                <Reveal key={title} delay={index * 80} className="h-full">
+                <article className="rw-lift group h-full rounded-2xl border border-orange-100 bg-white p-5 text-center shadow-sm hover:border-orange-200">
+                  <img className="mx-auto h-16 w-16 object-contain transition duration-150 group-hover:scale-105" src={`/needs/${image}`} alt="" loading="lazy" decoding="async" />
                   <h3 className="mt-3 font-bold text-slate-900">{title}</h3>
                   <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
                 </article>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -150,14 +152,16 @@ export default function Home() {
           </div>
           {notice && <p role="status" className="mt-4 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700">{notice}</p>}
           <div className="mt-7 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {reviews.length ? reviews.map((review) => (
-              <article key={review.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-md">
+            {reviews.length ? reviews.map((review, index) => (
+              <Reveal key={review.id} delay={Math.min(index, 5) * 70} className="h-full">
+              <article className="rw-lift h-full rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center gap-3">
                   <span className="grid h-11 w-11 place-items-center rounded-full bg-orange-100 font-bold text-orange-700">{review.reviewer_name.charAt(0).toUpperCase()}</span>
                   <div><h3 className="font-semibold text-slate-900">{review.reviewer_name}</h3><span className="text-amber-500" aria-label={`${review.rating} out of 5 stars`}>{stars(review.rating)}</span></div>
                 </div>
                 <p className="mt-4 text-sm leading-6 text-slate-600">{review.review_text}</p>
               </article>
+              </Reveal>
             )) : <p className="text-slate-500">Your customer reviews will appear here.</p>}
           </div>
         </section>
@@ -192,7 +196,7 @@ export default function Home() {
       </main>
 
       {reviewOpen && (
-        <div className="rw-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onClick={(event) => event.target === event.currentTarget && setReviewOpen(false)}>
+        <div className="rw-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4" onClick={(event) => event.target === event.currentTarget && setReviewOpen(false)}>
           <section role="dialog" aria-modal="true" aria-labelledby="review-title" className="rw-pop w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between"><h2 id="review-title" className="text-2xl font-bold text-slate-950">Share your experience</h2><button type="button" aria-label="Close dialog" onClick={() => setReviewOpen(false)} className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-xl">×</button></div>
             <form className="mt-5 space-y-4" onSubmit={submitReview}>

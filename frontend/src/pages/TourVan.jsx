@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import AvailabilityCalendar from "../components/AvailabilityCalendar.jsx";
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
 import { BookingSuccessModal, ConfirmBookingModal } from "../components/BookingModals.jsx";
-import { ROUTE_OPTIONS, STOP_NOTES, TOUR_ROUTES } from "../data/tourRoutes.js";
+import PaymentMethodSelector from "../components/PaymentMethodSelector.jsx";
+import { ROUTE_OPTIONS, TOUR_ROUTES } from "../data/tourRoutes.js";
 import { formatDisplayDate, formatPeso, priceNumber, todayISO } from "../utils/money.js";
 import { cleanPhone, formatTime, isValidPhone } from "../utils/validators.js";
 import { useDocumentTitle } from "../hooks.js";
@@ -26,6 +27,47 @@ const EMPTY_FORM = {
 const ADDON_PICKUP_PRICE = 500;
 const ADDON_STOP_PRICE = 500;
 const PICKUP_SUGGESTIONS = ["Bicol International Airport, Daraga", "Legazpi City Grand Central Terminal"];
+const CUSTOM_ROUTE_DISPLAY = {
+  title: "Custom Bicol itinerary",
+  label: "Flexible private tour",
+  duration: "Flexible duration",
+  price: "Custom quote",
+  best: "Tailored to your group",
+  copy: "Choose the places and pace that work best for your trip.",
+  route: "A private itinerary planned around your preferred stops.",
+  statusText: "Custom request",
+  image: "featured-Picsart-AiImageEnhancer.jpg",
+};
+
+// Hero background that cross-fades between routes: the new photo is loaded first, then fades in
+// on top of the old one, so the section never flashes empty while a photo downloads.
+function RouteBackground({ src }) {
+  const [shown, setShown] = useState(src); // photo on top
+  const [behind, setBehind] = useState(null); // previous photo, kept underneath during the fade
+
+  useEffect(() => {
+    if (src === shown) return undefined;
+    let cancelled = false;
+    const preload = new Image();
+    const swap = () => {
+      if (cancelled) return;
+      setBehind(shown);
+      setShown(src);
+    };
+    preload.onload = swap;
+    preload.onerror = swap;
+    preload.src = src;
+    return () => { cancelled = true; };
+  }, [src, shown]);
+
+  const photo = "pointer-events-none absolute inset-0 h-full w-full object-cover";
+  return (
+    <>
+      {behind && <img key={behind} className={photo} src={behind} alt="" aria-hidden="true" decoding="async" />}
+      <img key={shown} className={`${photo} ${behind ? "rw-crossfade" : ""}`} src={shown} alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
+    </>
+  );
+}
 
 function futureISO() {
   const date = new Date();
@@ -40,8 +82,8 @@ export default function TourVan() {
   useDocumentTitle("Bicol Tourist Van | RentWheels");
   const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
-  const [filter, setFilter] = useState("all");
-  const [selectedId, setSelectedId] = useState(TOUR_ROUTES[0].id);
+  const [searchParams] = useSearchParams();
+  const requestedRoute = searchParams.get("route");
   const [form, setForm] = useState(EMPTY_FORM);
   const [vanPrice, setVanPrice] = useState("PHP 5,800");
   const [saving, setSaving] = useState(false);
@@ -54,6 +96,23 @@ export default function TourVan() {
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [success, setSuccess] = useState(null);
+
+  useEffect(() => {
+    if (ROUTE_OPTIONS.includes(requestedRoute)) {
+      setForm((current) => ({ ...current, route_name: requestedRoute }));
+    }
+  }, [requestedRoute]);
+
+  useEffect(() => {
+    if (window.location.hash !== "#booking") return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("booking")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [requestedRoute]);
 
   useEffect(() => {
     api.get("/vehicles")
@@ -79,9 +138,8 @@ export default function TourVan() {
     }
   }, [user, isAdmin]);
 
-  const visible = TOUR_ROUTES.filter((route) => filter === "all" || route.status === filter);
-  const selected = TOUR_ROUTES.find((route) => route.id === selectedId) || TOUR_ROUTES[0];
   const selectedBookingRoute = TOUR_ROUTES.find((route) => route.title === form.route_name);
+  const selectedRoute = selectedBookingRoute || (form.route_name === ROUTE_OPTIONS[ROUTE_OPTIONS.length - 1] ? CUSTOM_ROUTE_DISPLAY : TOUR_ROUTES[0]);
   const routePrice = selectedBookingRoute ? priceNumber(selectedBookingRoute.price) : 0;
   const basePrice = routePrice || priceNumber(vanPrice);
   const addonTotal = (pickupIncluded ? ADDON_PICKUP_PRICE : 0) + extraStops * ADDON_STOP_PRICE;
@@ -90,26 +148,8 @@ export default function TourVan() {
 
   const bookedDatesSet = useMemo(() => new Set(bookedDates.map((date) => date.slice(0, 10))), [bookedDates]);
 
-  function chooseFilter(key) {
-    setFilter(key);
-    const first = TOUR_ROUTES.find((route) => key === "all" || route.status === key);
-    if (first) {
-      setSelectedId(first.id);
-      if (ROUTE_OPTIONS.includes(first.title)) {
-        setForm((current) => ({ ...current, route_name: first.title }));
-      }
-    }
-  }
-
   function setField(field) {
     return (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
-  }
-
-  function selectRoute(route) {
-    setSelectedId(route.id);
-    if (ROUTE_OPTIONS.includes(route.title)) {
-      setForm((current) => ({ ...current, route_name: route.title }));
-    }
   }
 
   // Step 1: check the form, then open the "Are you sure?" popup.
@@ -117,7 +157,7 @@ export default function TourVan() {
     event.preventDefault();
     setNotice(null);
     if (isAdmin) {
-      setNotice({ type: "error", text: "Admin accounts cannot make customer bookings." });
+      setNotice({ type: "error", text: "Admin and Staff accounts cannot make customer bookings." });
       return;
     }
     if (availabilityError) {
@@ -161,7 +201,8 @@ export default function TourVan() {
     setSaving(true);
     setConfirmError("");
     try {
-      const { data } = await api.post("/tour-bookings", {
+      const body = new FormData();
+      Object.entries({
         full_name: form.full_name.trim(),
         phone: cleanPhone(form.phone),
         tour_date: form.tour_date,
@@ -172,9 +213,19 @@ export default function TourVan() {
         pickup_time: form.pickup_time,
         emergency_contact: form.emergency_contact.trim(),
         emergency_phone: cleanPhone(form.emergency_phone),
+        payment_method: "GCash",
+        agreed_to_policies: "1",
         add_ons: { pickup: pickupIncluded, extra_stops: Number(extraStops) },
+      }).forEach(([key, value]) => {
+        if (key === "add_ons") {
+          body.append("add_ons[pickup]", value.pickup ? "1" : "0");
+          body.append("add_ons[extra_stops]", String(value.extra_stops));
+        } else {
+          body.append(key, value);
+        }
       });
-      setSuccess({ reference: data.booking.id, rows: summaryRows, total: data.booking.total_price });
+      const { data } = await api.post("/tour-bookings", body);
+      setSuccess({ reference: data.booking.id, rows: summaryRows, total: data.booking.total_price, payment: data.payment });
       setConfirming(false);
       setForm({ ...EMPTY_FORM, full_name: user?.name || "", phone: user?.phone || "" });
       setPickupIncluded(false);
@@ -191,35 +242,41 @@ export default function TourVan() {
   return (
     <>
       <NavBar />
-      <main className="bg-gradient-to-b from-orange-100 via-gray-200 to-orange-100">
-        {/* Tour overview and reservation form, including calendar and optional add-ons. */}
-        <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:py-16">
-          <div className="flex flex-col justify-top">
-            <span className="w-fit rounded-full border border-orange-200 bg-white px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] text-orange-700">Explore Bicol with RentWheels</span>
-            <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-tight text-slate-950 sm:text-5xl">Private van rental for memorable Bicol trips.</h1>
-            <p className="mt-5 max-w-2xl text-lg leading-8 text-slate-600">Plan a flexible day trip with a local driver, clear pricing, and a live calendar that helps you find an open tour date.</p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <a className="rw-btn rounded-full bg-orange-600 px-6 py-3 text-sm font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700" href="#routes">Explore routes</a>
-              <a className="rw-btn rounded-full border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="#booking">Check availability</a>
-            </div>
-            <div className="mt-9 grid max-w-lg grid-cols-3 gap-3">
-              {[["10–12", "Guests per van"], ["6", "Sample routes"], ["1 day+", "Flexible trips"]].map(([value, label]) => (
-                <div key={label} className="rounded-2xl border border-white bg-white/80 p-4 shadow-sm">
-                  <strong className="block text-xl text-slate-900">{value}</strong>
-                  <span className="mt-1 block text-xs text-slate-500">{label}</span>
+      <main className="bg-slate-50">
+        <section className="relative isolate">
+          <RouteBackground src={`/needs/${selectedRoute.image}`} />
+          <div className="absolute inset-0 bg-gradient-to-br from-slate-950/75 via-slate-900/70 to-orange-950/65" />
+          <div className="relative mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:py-16">
+            <div className="flex flex-col justify-center lg:sticky lg:top-24 lg:self-start">
+              <span className="w-fit rounded-full border border-white/30 bg-slate-950/30 px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] text-orange-200">Explore Bicol with RentWheels</span>
+              <h1 className="mt-5 max-w-3xl text-4xl font-extrabold leading-tight text-white sm:text-5xl">Private van rental for memorable Bicol trips.</h1>
+              <p className="mt-5 max-w-2xl text-lg leading-8 text-white/85">Plan a flexible day trip with a local driver, clear pricing, and a live calendar that helps you find an open tour date.</p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <Link className="rw-btn rounded-full bg-orange-600 px-6 py-3 text-sm font-semibold text-white shadow-md hover:bg-orange-700" to="/bicol-route-board">Explore Bicol Routes</Link>
+                <a className="rw-btn rounded-full border border-white/50 bg-slate-950/20 px-6 py-3 text-sm font-semibold text-white hover:bg-slate-950/40" href="#booking">Check availability</a>
+              </div>
+              <div key={selectedRoute.id} className="rw-route-change mt-9 rounded-2xl border border-white/20 bg-slate-950/55 p-5 text-white">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-200">Selected route</p>
+                  <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{selectedRoute.statusText}</span>
                 </div>
-              ))}
+                <h2 className="mt-2 text-2xl font-bold">{selectedRoute.title}</h2>
+                <p className="mt-1 text-sm text-white/80">{selectedRoute.route}</p>
+                <p className="mt-3 text-sm leading-6 text-white/85">{selectedRoute.copy}</p>
+                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-white/90">
+                  <span>{selectedRoute.duration}</span><span>{selectedRoute.price}</span><span>{selectedRoute.best}</span>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <section id="booking" className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-orange-950/5 sm:p-7">
+          <section id="booking" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-5 shadow-xl sm:p-7">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-600">Tour van reservation</p>
                 <h2 className="mt-1 text-2xl font-bold text-slate-950">Plan your tour</h2>
                 <p className="mt-1 text-sm text-slate-500">Starting at {vanPrice} per day</p>
               </div>
-              <img src="/needs/Hyundai Palisade-Picsart-AiImageEnhancer.jpg" alt="RentWheels tour vehicle" className="h-16 w-20 rounded-xl object-cover sm:h-20 sm:w-28" />
+              <img src="/needs/Hyundai Palisade-Picsart-AiImageEnhancer.jpg" alt="RentWheels tour vehicle" className="h-16 w-20 rounded-xl object-cover sm:h-20 sm:w-28" loading="lazy" decoding="async" />
             </div>
 
 
@@ -234,14 +291,17 @@ export default function TourVan() {
               </div>
 
               <label className="block text-sm font-medium text-slate-700">Preferred route
-                <select className={`mt-1.5 ${inputClass}`} value={form.route_name} onChange={(event) => {
-                  setField("route_name")(event);
-                  const route = TOUR_ROUTES.find((item) => item.title === event.target.value);
-                  if (route) setSelectedId(route.id);
-                }}>
+                <select className={`mt-1.5 ${inputClass}`} value={form.route_name} onChange={setField("route_name")}>
                   {ROUTE_OPTIONS.map((option) => <option key={option}>{option}</option>)}
                 </select>
               </label>
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                <img key={selectedRoute.id} className="rw-image-enter h-14 w-20 rounded-lg object-cover" src={`/needs/${selectedRoute.image}`} alt="" loading="lazy" decoding="async" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-orange-700">{selectedRoute.statusText} · {selectedRoute.duration}</p>
+                  <p className="mt-1 truncate text-sm font-semibold text-slate-900">{selectedRoute.title}</p>
+                </div>
+              </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm font-medium text-slate-700">Guests
@@ -285,7 +345,6 @@ export default function TourVan() {
               <label className="block text-sm font-medium text-slate-700">Special requests
                 <textarea className={`mt-1.5 min-h-20 ${inputClass}`} placeholder="Accessibility needs, food allergies, preferred stops, etc." value={form.notes} onChange={setField("notes")} />
               </label>
-
               <fieldset className="space-y-3 rounded-2xl border border-slate-200 p-4">
                 <legend className="px-2 text-sm font-semibold text-slate-800">Optional add-ons</legend>
                 <label className="flex cursor-pointer items-start gap-3 text-sm">
@@ -297,6 +356,8 @@ export default function TourVan() {
                   <span className="flex items-center gap-2"><input className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-center" type="number" min="0" max="20" value={extraStops} onChange={(event) => setExtraStops(Math.max(0, Math.min(20, Number(event.target.value) || 0)))} /><span className="text-xs text-slate-600">× {formatPeso(ADDON_STOP_PRICE)} / stop</span></span>
                 </label>
               </fieldset>
+
+              <PaymentMethodSelector />
 
               {notice && <div role="alert" className={`rw-pop rounded-xl border px-4 py-3 text-sm ${notice.type === "error" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{notice.text}</div>}
 
@@ -310,69 +371,6 @@ export default function TourVan() {
               <p className="text-center text-xs text-slate-500">A booking request is pending until the team confirms it.</p>
             </form>
           </section>
-        </section>
-
-        {/* Route board: filter tour packages and choose one for the form. */}
-        <section id="routes" className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8">
-          <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div><p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-600">Local route ideas</p><h2 className="mt-1 text-3xl font-bold text-slate-950">Bicol route board</h2></div>
-            <p className="max-w-xl text-sm text-slate-500">Availability in the calendar reflects the tour van schedule. Route details can be tailored when you send a request.</p>
-          </div>
-          <div className="mb-5 flex flex-wrap gap-2">
-            {[
-              ["all", "All routes"], ["available", "Available"], ["limited", "Limited"], ["unavailable", "Paused"],
-            ].map(([key, label]) => (
-              <button key={key} type="button" onClick={() => chooseFilter(key)} className={`rw-btn rounded-full px-4 py-2 text-sm font-semibold ${filter === key ? "bg-orange-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"}`}>{label}</button>
-            ))}
-          </div>
-
-          <div className="grid gap-5 lg:grid-cols-[.95fr_1.05fr]">
-            <div className="space-y-3">
-              {visible.map((route) => (
-                <button key={route.id} type="button" onClick={() => selectRoute(route)} className={`w-full rounded-2xl border p-4 text-left transition duration-300 hover:-translate-y-0.5 hover:shadow-md ${selected.id === route.id ? "border-orange-400 bg-orange-50 shadow-sm" : "border-slate-200 bg-white hover:border-orange-200"}`}>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${route.status === "available" ? "bg-emerald-100 text-emerald-700" : route.status === "limited" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{route.statusText}</span>
-                    <span className="text-xs text-slate-500">{route.duration}</span>
-                  </div>
-                  <h3 className="mt-3 text-lg font-bold text-slate-900">{route.title}</h3>
-                  <p className="mt-1 text-sm text-slate-500">{route.route}</p>
-                  <p className="mt-3 text-sm font-semibold text-orange-700">{route.price}</p>
-                </button>
-              ))}
-            </div>
-
-            <article className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-              <div className="relative min-h-56 overflow-hidden p-6 text-white">
-                <img className="absolute inset-0 h-full w-full object-cover" src={`/needs/${selected.image}`} alt="" aria-hidden="true" />
-                <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 to-slate-950/40" />
-                <div className="relative">
-                  <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-200">{selected.label}</p>
-                  <h3 className="mt-2 text-2xl font-bold">{selected.title}</h3>
-                  <p className="mt-2 max-w-xl text-sm leading-6 text-white/85">{selected.copy}</p>
-                </div>
-              </div>
-              <div className="p-5 sm:p-6">
-                <p className="text-sm leading-6 text-slate-600">{selected.summary}</p>
-                <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                  {[[selected.duration, "Estimated duration"], [selected.price, "Starting rate"], [selected.best, "Recommended for"]].map(([value, label]) => (
-                    <div key={label} className="rounded-xl bg-slate-50 p-3"><strong className="block text-sm text-slate-900">{value}</strong><span className="mt-1 block text-xs text-slate-500">{label}</span></div>
-                  ))}
-                </div>
-                <h4 className="mt-6 font-semibold text-slate-900">Suggested stops</h4>
-                <ol className="mt-3 space-y-3">
-                  {selected.stops.map((stop, index) => (
-                    <li key={stop} className="flex gap-3 text-sm">
-                      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-orange-100 text-xs font-bold text-orange-700">{index + 1}</span>
-                      <span><strong className="text-slate-800">{stop}</strong><span className="mt-0.5 block text-slate-500">{STOP_NOTES[index]}</span></span>
-                    </li>
-                  ))}
-                </ol>
-                <div className="mt-6 grid gap-5 border-t border-slate-100 pt-5 sm:grid-cols-2">
-                  <div><h4 className="font-semibold text-slate-900">Helpful notes</h4><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-slate-600">{selected.tips.map((tip) => <li key={tip}>{tip}</li>)}<li>Bring light rain gear for changing weather.</li></ul></div>
-                  <div><h4 className="font-semibold text-slate-900">Trip planning</h4><ul className="mt-2 list-inside list-disc space-y-1 text-sm text-slate-600"><li>Hotel or airport pickup is available as an add-on.</li><li>Extra food, souvenir, and photo stops can be added.</li><li>Private groups can request a flexible pace.</li></ul></div>
-                </div>
-              </div>
-            </article>
           </div>
         </section>
       </main>
@@ -395,6 +393,7 @@ export default function TourVan() {
           reference={success.reference}
           rows={success.rows}
           total={success.total}
+          payment={success.payment}
           onClose={() => setSuccess(null)}
           onViewBookings={() => navigate("/my-bookings")}
         />

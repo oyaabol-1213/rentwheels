@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import { useDocumentTitle } from "../hooks.js";
+import PasswordInput from "../components/PasswordInput.jsx";
 
 const EMPTY_PASSWORD = { current_password: "", new_password: "", confirm_password: "" };
 
@@ -104,8 +105,8 @@ export default function Profile() {
             <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <h2 className="text-xl font-bold text-slate-950">Edit profile</h2>
               <form className="mt-5 space-y-4" onSubmit={saveProfile}>
-                <label className="block text-sm font-medium text-slate-700">Full name
-                  <input className={inputClass} type="text" required maxLength={150} value={name} onChange={(event) => setName(event.target.value)} />
+                <label className="block text-sm font-medium text-slate-700">Username
+                  <input className={inputClass} type="text" required maxLength={150} autoComplete="username" value={name} onChange={(event) => setName(event.target.value)} />
                 </label>
                 <label className="block text-sm font-medium text-slate-700">Phone number
                   <input className={inputClass} type="tel" maxLength={30} placeholder="09xx xxx xxxx" value={phone} onChange={(event) => setPhone(event.target.value)} />
@@ -127,7 +128,7 @@ export default function Profile() {
                   ["confirm_password", "Confirm new password", "new-password"],
                 ].map(([field, label, autocomplete]) => (
                   <label key={field} className="block text-sm font-medium text-slate-700">{label}
-                    <input className={inputClass} type="password" autoComplete={autocomplete} required minLength={field === "current_password" ? undefined : 6} value={password[field]} onChange={(event) => setPassword({ ...password, [field]: event.target.value })} />
+                    <PasswordInput className={inputClass} label={label} autoComplete={autocomplete} required minLength={field === "current_password" ? undefined : 6} value={password[field]} onChange={(event) => setPassword({ ...password, [field]: event.target.value })} />
                   </label>
                 ))}
                 <button type="submit" disabled={savingPassword} className="rounded-full border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{savingPassword ? "Updating…" : "Update password"}</button>

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdminAccount;
+use App\Models\AdminAuditLog;
+use App\Models\BookingPayment;
 use App\Models\Review;
 use App\Models\TourBooking;
 use App\Models\User;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AdminController extends Controller
@@ -22,24 +25,240 @@ class AdminController extends Controller
     public function dashboard()
     {
         $vehicles = Vehicle::orderBy('id')->get(Vehicle::listingColumns());
+        $isAdmin = auth('admin')->user()?->isAdmin() ?? false;
 
         return response()->json([
             'stats' => [
-                'users' => User::count(),
+                'users' => $isAdmin ? User::count() : null,
                 'vehicles' => $vehicles->count(),
                 'vehicle_bookings' => VehicleBooking::count(),
                 'tour_bookings' => TourBooking::count(),
             ],
             'vehicles' => $vehicles,
-            'users' => User::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'created_at']),
-            'admins' => AdminAccount::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'role', 'created_at']),
+            'users' => $isAdmin ? User::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'created_at']) : [],
+            'admins' => $isAdmin ? AdminAccount::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'role', 'created_at']) : [],
             'vehicle_bookings' => VehicleBooking::with('user:id,email')->orderByDesc('created_at')->get()
-                ->map(fn ($b) => $b->toArray() + ['email' => $b->user?->email]),
+                ->map(function ($booking) use ($isAdmin) {
+                    $data = $booking->toArray() + ['email' => $booking->user?->email];
+                    if (! $isAdmin) {
+                        unset($data['license_number'], $data['license_image_path']);
+                    }
+                    return $data;
+                }),
             'tour_bookings' => TourBooking::with('user:id,email')->orderByDesc('created_at')->get()
                 ->map(fn ($b) => $b->toArray() + ['email' => $b->user?->email]),
-            'reviews' => Review::with('user:id,email')->orderByDesc('created_at')->get()
-                ->map(fn ($r) => $r->toArray() + ['email' => $r->user?->email]),
+            'reviews' => $isAdmin
+                ? Review::with('user:id,email')->orderByDesc('created_at')->get()
+                    ->map(fn ($r) => $r->toArray() + ['email' => $r->user?->email])
+                : [],
+            'payments' => $this->payments(),
+            'audit_logs' => $isAdmin && Schema::hasTable('admin_audit_logs')
+                ? AdminAuditLog::orderByDesc('created_at')->limit(500)->get()
+                : collect(),
         ]);
+    }
+
+    private function payments()
+    {
+        $payments = BookingPayment::orderByDesc('created_at')->get();
+        $vehicleIds = $payments->where('booking_type', 'vehicle')->pluck('booking_id')->unique();
+        $tourIds = $payments->where('booking_type', 'tour')->pluck('booking_id')->unique();
+        $vehicleBookings = VehicleBooking::with('user:id,email')->whereIn('id', $vehicleIds)->get()->keyBy('id');
+        $tourBookings = TourBooking::with('user:id,email')->whereIn('id', $tourIds)->get()->keyBy('id');
+
+        return $payments->map(function (BookingPayment $payment) use ($vehicleBookings, $tourBookings) {
+            $booking = $payment->booking_type === 'vehicle'
+                ? $vehicleBookings->get($payment->booking_id)
+                : $tourBookings->get($payment->booking_id);
+
+            return [
+                'id' => $payment->id,
+                'type' => $payment->booking_type,
+                'reference' => $payment->booking_reference,
+                'transaction_reference' => $payment->transaction_reference,
+                'customer' => $payment->booking_type === 'vehicle' ? $booking?->customer_name : $booking?->full_name,
+                'email' => $booking?->user?->email,
+                'description' => $payment->booking_type === 'vehicle' ? $booking?->vehicle_name : $booking?->route_name,
+                'total' => $payment->total_amount,
+                'deposit' => $payment->deposit_amount,
+                'amount_paid' => $payment->amount_paid,
+                'amount_due' => $payment->status === 'Verified' ? $payment->amount_due : $payment->submitted_amount ?? $payment->amount_due,
+                'status' => $payment->status,
+                'gcash_reference' => $payment->gcash_reference,
+                'rejection_reason' => $payment->rejection_reason,
+                'proof' => $payment->receipt_path,
+                'created_at' => $payment->created_at,
+            ];
+        });
+    }
+
+    private function audit(string $action, string $entityType, $entityId, array $details = []): void
+    {
+        if (! Schema::hasTable('admin_audit_logs')) {
+            return;
+        }
+
+        $admin = auth('admin')->user();
+        AdminAuditLog::create([
+            'actor_type' => 'admin',
+            'actor_id' => $admin?->getAuthIdentifier(),
+            'action' => $action,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId === null ? null : (string) $entityId,
+            'details' => $details,
+        ]);
+    }
+
+    public function destroyUser(User $user)
+    {
+        $licensePaths = DB::transaction(function () use ($user) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $paths = Schema::hasColumn('vehicle_bookings', 'license_image_path')
+                ? VehicleBooking::where('user_id', $user->id)->whereNotNull('license_image_path')->pluck('license_image_path')->all()
+                : [];
+
+            Review::where('user_id', $user->id)->update([
+                'user_id' => null,
+                'reviewer_name' => 'Deleted customer',
+            ]);
+            if (Schema::hasTable('vehicle_bookings') && Schema::hasColumn('vehicle_bookings', 'user_id')) {
+                $updates = ['user_id' => null];
+                if (Schema::hasColumn('vehicle_bookings', 'license_image_path')) {
+                    $updates['license_image_path'] = null;
+                }
+                DB::table('vehicle_bookings')->where('user_id', $user->id)->update($updates);
+            }
+            if (Schema::hasTable('tour_bookings') && Schema::hasColumn('tour_bookings', 'user_id')) {
+                DB::table('tour_bookings')->where('user_id', $user->id)->update(['user_id' => null]);
+            }
+
+            $this->audit('user_deleted', 'user', $user->id);
+            $user->delete();
+
+            return $paths;
+        });
+
+        foreach ($licensePaths as $path) {
+            Storage::disk('local')->delete($path);
+        }
+
+        return response()->json(['message' => 'User account deleted successfully.']);
+    }
+
+    public function updateReviewStatus(Request $request, Review $review)
+    {
+        $data = $request->validate(['status' => ['required', 'in:Pending,Approved,Rejected']]);
+        $previous = $review->status;
+        $review->status = $data['status'];
+        $review->save();
+        $this->audit('review_status_changed', 'review', $review->id, [
+            'from' => $previous,
+            'to' => $review->status,
+        ]);
+
+        return response()->json(['message' => 'Review status updated.']);
+    }
+
+    public function updatePaymentStatus(Request $request, string $type, int $bookingId)
+    {
+        abort_unless(auth('admin')->user()?->isAdmin(), 403);
+
+        $data = $request->validate(['status' => ['required', 'in:Unpaid,Submitted,Verified,Rejected']]);
+        $model = match ($type) {
+            'vehicle' => VehicleBooking::class,
+            'tour' => TourBooking::class,
+            default => null,
+        };
+        if (! $model) {
+            return response()->json(['message' => 'Unknown booking type.'], 404);
+        }
+
+        $table = (new $model)->getTable();
+        if (! Schema::hasColumn($table, 'payment_status')) {
+            return response()->json(['message' => 'Payment management is not available until the database migration is applied.'], 409);
+        }
+        $booking = $model::findOrFail($bookingId);
+        $previous = $booking->payment_status;
+        $booking->payment_status = $data['status'];
+        $booking->save();
+        $this->audit('payment_status_changed', $type.'_booking', $booking->id, [
+            'from' => $previous,
+            'to' => $booking->payment_status,
+        ]);
+
+        return response()->json(['message' => 'Payment status updated.']);
+    }
+
+    public function destroyAdmin(AdminAccount $admin)
+    {
+        $actor = auth('admin')->user();
+        if ($actor?->is($admin)) {
+            return response()->json(['message' => 'You cannot delete the account you are currently using.'], 422);
+        }
+
+        return DB::transaction(function () use ($admin) {
+            $admin = AdminAccount::whereKey($admin->id)->lockForUpdate()->firstOrFail();
+            if ($admin->role === 'admin' && AdminAccount::where('role', 'admin')->lockForUpdate()->count() <= 1) {
+                return response()->json(['message' => 'The last active Admin account cannot be deleted.'], 422);
+            }
+
+            $this->audit('admin_account_deleted', 'admin', $admin->id, ['role' => $admin->role]);
+            $admin->delete();
+
+            return response()->json(['message' => 'Admin account deleted.']);
+        });
+    }
+
+    public function updateAdminRole(Request $request, AdminAccount $admin)
+    {
+        $data = $request->validate(['role' => ['required', 'in:admin,staff']]);
+        $actor = auth('admin')->user();
+        if ($actor?->is($admin) && $data['role'] !== $admin->role) {
+            return response()->json(['message' => 'You cannot change your own account role.'], 422);
+        }
+
+        return DB::transaction(function () use ($admin, $data) {
+            $admin = AdminAccount::whereKey($admin->id)->lockForUpdate()->firstOrFail();
+            if ($admin->role === 'admin' && $data['role'] === 'staff'
+                && AdminAccount::where('role', 'admin')->lockForUpdate()->count() <= 1) {
+                return response()->json(['message' => 'The last active Admin account cannot be demoted.'], 422);
+            }
+
+            $previous = $admin->role;
+            $admin->role = $data['role'];
+            $admin->save();
+            $this->audit('admin_role_changed', 'admin', $admin->id, ['from' => $previous, 'to' => $admin->role]);
+
+            return response()->json(['message' => 'Account role updated.']);
+        });
+    }
+
+    public function downloadBookingAttachment(string $type, int $bookingId, string $attachment)
+    {
+        $model = match ($type) {
+            'vehicle' => VehicleBooking::class,
+            'tour' => TourBooking::class,
+            default => null,
+        };
+        if (! $model || ! in_array($attachment, ['license', 'payment-proof'], true)) {
+            abort(404);
+        }
+        if ($attachment === 'license' && $type !== 'vehicle') {
+            abort(404);
+        }
+        if ($attachment === 'license' && ! auth('admin')->user()?->isAdmin()) {
+            abort(403);
+        }
+
+        $booking = $model::findOrFail($bookingId);
+        $column = $attachment === 'license' ? 'license_image_path' : 'payment_proof_path';
+        if (! Schema::hasColumn((new $model)->getTable(), $column)) {
+            abort(404);
+        }
+        $path = $booking->{$column};
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->download($path);
     }
 
     // Change vehicle booking status while checking overlaps before confirmation.
@@ -78,8 +297,13 @@ class AdminController extends Controller
                 }
             }
 
+            $previous = $booking->status;
             $booking->status = $data['status'];
             $booking->save();
+            $this->audit('booking_status_changed', 'vehicle_booking', $booking->id, [
+                'from' => $previous,
+                'to' => $booking->status,
+            ]);
 
             return response()->json(['message' => 'Vehicle booking status updated.']);
         });
@@ -108,8 +332,13 @@ class AdminController extends Controller
                 }
             }
 
+            $previous = $booking->status;
             $booking->status = $data['status'];
             $booking->save();
+            $this->audit('booking_status_changed', 'tour_booking', $booking->id, [
+                'from' => $previous,
+                'to' => $booking->status,
+            ]);
 
             return response()->json(['message' => 'Tour booking status updated.']);
         });
@@ -122,17 +351,19 @@ class AdminController extends Controller
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:191', 'unique:admin_accounts,email', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
+            'role' => ['nullable', 'in:admin,staff'],
         ], [
             'required' => 'Please complete the admin account form.',
             'email.unique' => 'That email is already in use.',
         ]);
 
-        AdminAccount::create([
+        $admin = AdminAccount::create([
             'name' => trim($data['name']),
             'email' => trim($data['email']),
             'password' => Hash::make($data['password']),
-            'role' => 'admin',
+            'role' => $data['role'] ?? 'staff',
         ]);
+        $this->audit('admin_account_created', 'admin', $admin->id, ['email' => $admin->email]);
 
         return response()->json(['message' => 'Admin account created successfully.'], 201);
     }
@@ -190,7 +421,8 @@ class AdminController extends Controller
             $vehicleData['image'] = $imagePath;
         }
 
-        Vehicle::create($vehicleData);
+        $vehicle = Vehicle::create($vehicleData);
+        $this->audit('vehicle_created', 'vehicle', $vehicle->id, ['name' => $vehicle->name]);
 
         return response()->json(['message' => 'Vehicle added successfully.'], 201);
     }
@@ -202,8 +434,13 @@ class AdminController extends Controller
             'status' => ['required', 'in:Available,Limited,Unavailable'],
         ]);
 
+        $previous = $vehicle->status;
         $vehicle->status = $data['status'];
         $vehicle->save();
+        $this->audit('vehicle_status_changed', 'vehicle', $vehicle->id, [
+            'from' => $previous,
+            'to' => $vehicle->status,
+        ]);
 
         return response()->json(['message' => $vehicle->name . ' is now marked as ' . $data['status'] . '.']);
     }
@@ -211,6 +448,7 @@ class AdminController extends Controller
     // Remove a fleet record and its uploaded photo.
     public function destroyVehicle(Vehicle $vehicle)
     {
+        $this->audit('vehicle_deleted', 'vehicle', $vehicle->id, ['name' => $vehicle->name]);
         // Remove the uploaded photo too, so the folder does not fill up with unused files.
         if (Vehicle::hasImageColumn() && $vehicle->image && str_starts_with($vehicle->image, 'uploads/vehicles/')) {
             File::delete(public_path($vehicle->image));

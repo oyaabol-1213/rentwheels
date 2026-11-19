@@ -6,6 +6,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RentWheels</title>
     <link rel="icon" href="/needs/carIcon-removebg-preview.png" />
+    <script>
+      try {
+        if (localStorage.getItem("rentwheels-theme") === "dark") {
+          document.documentElement.classList.add("dark");
+        }
+      } catch {
+        // Theme storage may be disabled; the page defaults to light mode.
+      }
+    </script>
   </head>
   <body>
     <!-- React mounts the complete website into this root element. -->

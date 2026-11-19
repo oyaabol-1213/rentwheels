@@ -12,6 +12,7 @@ class TourBooking extends Model
     protected $fillable = [
         'user_id', 'full_name', 'phone', 'tour_date', 'guests', 'route_name', 'notes',
         'status', 'add_ons', 'addon_total', 'total_price',
+        'payment_proof_path', 'payment_status',
         'pickup_location', 'pickup_time', 'emergency_contact', 'emergency_phone',
     ];
 

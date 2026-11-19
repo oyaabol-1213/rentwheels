@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
-/** Existing `admin_accounts` table (role: admin | super_admin). */
+/** Existing `admin_accounts` table (role: admin | staff). */
 class AdminAccount extends Authenticatable
 {
     protected $table = 'admin_accounts';
@@ -15,8 +15,8 @@ class AdminAccount extends Authenticatable
 
     public function getRememberTokenName() { return ''; }
 
-    public function isSuperAdmin(): bool
+    public function isAdmin(): bool
     {
-        return $this->role === 'super_admin';
+        return in_array($this->role, ['admin', 'super_admin'], true);
     }
 }

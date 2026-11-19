@@ -3,22 +3,27 @@
 namespace Tests\Feature;
 
 use App\Models\AdminAccount;
+use App\Models\Review;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Models\VehicleBooking;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class VehicleManagementAndBookingDetailsTest extends TestCase
 {
+    private static $managementMigration;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        foreach (['vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
+        foreach (['booking_payment_events', 'booking_payments', 'admin_audit_logs', 'reviews', 'vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -98,6 +103,22 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             $table->string('emergency_phone')->nullable();
             $table->timestamp('created_at')->nullable();
         });
+
+        Schema::create('reviews', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('user_id');
+            $table->string('reviewer_name');
+            $table->integer('rating');
+            $table->text('review_text');
+            $table->timestamp('created_at')->nullable();
+        });
+
+        self::$managementMigration ??= require database_path('migrations/2026_11_17_000001_add_admin_management_features.php');
+        self::$managementMigration->up();
+        $repairSchemaMigration = require database_path('migrations/2026_11_18_000001_repair_review_and_booking_schema.php');
+        $repairSchemaMigration->up();
+        $paymentsMigration = require database_path('migrations/2026_11_18_000002_create_manual_booking_payments.php');
+        $paymentsMigration->up();
     }
 
     protected function tearDown(): void
@@ -128,7 +149,14 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
 
     private function customer(): User
     {
-        return User::create(['name' => 'Test Customer', 'email' => 'customer@example.test', 'password' => 'password']);
+        $user = User::create([
+            'name' => 'Test Customer',
+            'email' => 'customer@example.test',
+            'password' => 'password',
+        ]);
+        $user->forceFill(['email_verified_at' => now()])->save();
+
+        return $user;
     }
 
     private function car(string $status = 'Available'): Vehicle
@@ -151,6 +179,8 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             'pickup_time' => '09:30',
             'pickup_location' => 'Legazpi Airport',
             'notes' => 'Need a child seat.',
+            'payment_method' => 'GCash',
+            'agreed_to_policies' => '1',
         ], $overrides);
     }
 
@@ -242,8 +272,8 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->patchJson('/api/admin/vehicles/' . $vehicle->id . '/status', ['status' => 'Broken'])
             ->assertUnprocessable();
 
-        $normal = AdminAccount::create(['name' => 'Admin', 'email' => 'a@example.test', 'password' => 'password', 'role' => 'admin']);
-        $this->actingAs($normal, 'admin')
+        $staff = AdminAccount::create(['name' => 'Staff', 'email' => 'staff@example.test', 'password' => 'password', 'role' => 'staff']);
+        $this->actingAs($staff, 'admin')
             ->patchJson('/api/admin/vehicles/' . $vehicle->id . '/status', ['status' => 'Limited'])
             ->assertForbidden();
 
@@ -300,6 +330,110 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->assertJsonValidationErrors(['phone']);
     }
 
+    public function test_vehicle_booking_keeps_license_and_payment_uploads_private_for_admin_review(): void
+    {
+        Storage::fake('local');
+        $customer = $this->customer();
+        $vehicle = $this->car();
+
+        $this->actingAs($customer, 'web')
+            ->post('/api/vehicle-bookings', $this->rentalPayload($vehicle) + [
+                'license_photo' => $this->fakePhoto('license.png'),
+                'payment_proof' => $this->fakePhoto('payment.png'),
+            ], ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        $booking = VehicleBooking::firstOrFail();
+        Storage::disk('local')->assertExists($booking->license_image_path);
+        Storage::disk('local')->assertExists($booking->payment_proof_path);
+        $this->assertSame('Submitted', $booking->payment_status);
+        $this->assertDatabaseHas('admin_audit_logs', ['action' => 'payment_proof_submitted']);
+
+        $this->getJson('/api/admin/bookings/vehicle/'.$booking->id.'/license')->assertForbidden();
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->patchJson('/api/admin/bookings/vehicle/'.$booking->id.'/payment-status', ['status' => 'Verified'])
+            ->assertOk();
+        $this->assertSame('Verified', $booking->fresh()->payment_status);
+        $this->get('/api/admin/bookings/vehicle/'.$booking->id.'/license')
+            ->assertOk();
+    }
+
+    public function test_customer_cannot_delete_accounts_but_admin_can(): void
+    {
+        $customer = $this->customer();
+        $anotherCustomer = User::create(['name' => 'Another', 'email' => 'another@example.test', 'password' => 'password']);
+
+        $this->actingAs($customer, 'web')
+            ->deleteJson('/api/admin/users/'.$anotherCustomer->id)
+            ->assertForbidden();
+        $this->assertDatabaseHas('users', ['id' => $anotherCustomer->id]);
+
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->deleteJson('/api/admin/users/'.$anotherCustomer->id)
+            ->assertOk();
+        $this->assertDatabaseMissing('users', ['id' => $anotherCustomer->id]);
+    }
+
+    public function test_account_deletion_preserves_booking_and_review_history_without_private_id_files(): void
+    {
+        Storage::fake('local');
+        $customer = $this->customer();
+        $vehicle = $this->car();
+        $licensePath = 'bookings/licenses/retained.png';
+        Storage::disk('local')->put($licensePath, 'private license image');
+
+        $booking = VehicleBooking::create([
+            'user_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'customer_name' => $customer->name,
+            'vehicle_name' => $vehicle->name,
+            'vehicle_price' => $vehicle->price_per_day,
+            'pickup_date' => Carbon::tomorrow()->toDateString(),
+            'return_date' => Carbon::tomorrow()->addDay()->toDateString(),
+            'rental_days' => 2,
+            'total_price' => 'Php 2,000.00',
+            'license_image_path' => $licensePath,
+        ]);
+        $review = Review::create([
+            'user_id' => $customer->id,
+            'reviewer_name' => $customer->name,
+            'rating' => 5,
+            'review_text' => 'Good service.',
+            'status' => 'Approved',
+        ]);
+
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->deleteJson('/api/admin/users/'.$customer->id)
+            ->assertOk();
+
+        $this->assertDatabaseHas('vehicle_bookings', ['id' => $booking->id, 'user_id' => null, 'license_image_path' => null]);
+        $this->assertDatabaseHas('reviews', ['id' => $review->id, 'user_id' => null, 'reviewer_name' => 'Deleted customer']);
+        Storage::disk('local')->assertMissing($licensePath);
+    }
+
+    public function test_reviews_are_hidden_until_approved_and_public_names_are_masked(): void
+    {
+        $customer = $this->customer();
+        $customer->forceFill(['name' => 'Ian Sabas'])->save();
+        $review = Review::create([
+            'user_id' => $customer->id,
+            'reviewer_name' => $customer->name,
+            'rating' => 5,
+            'review_text' => 'Great service.',
+            'status' => 'Pending',
+        ]);
+
+        $this->getJson('/api/reviews')->assertOk()->assertJsonCount(0, 'reviews');
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->patchJson('/api/admin/reviews/'.$review->id.'/status', ['status' => 'Approved'])
+            ->assertOk();
+
+        $this->getJson('/api/reviews')
+            ->assertOk()
+            ->assertJsonPath('reviews.0.reviewer_name', 'I** ****s');
+        $this->assertDatabaseHas('admin_audit_logs', ['action' => 'review_status_changed']);
+    }
+
     // ---- Tour booking details ----
 
     private function tourVan(): Vehicle
@@ -322,7 +456,71 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             'pickup_time' => '07:00',
             'emergency_contact' => 'Maria Guest',
             'emergency_phone' => '0917 123 4567',
+            'payment_method' => 'GCash',
+            'agreed_to_policies' => '1',
         ], $overrides);
+    }
+
+    public function test_booking_requires_a_supported_payment_method_and_policy_agreement(): void
+    {
+        $customer = $this->customer();
+        $payload = $this->rentalPayload($this->car(), [
+            'payment_method' => 'Bank Transfer',
+            'agreed_to_policies' => '0',
+        ]);
+
+        $this->actingAs($customer, 'web')
+            ->postJson('/api/vehicle-bookings', $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['payment_method', 'agreed_to_policies']);
+    }
+
+    public function test_role_migration_preserves_full_admin_and_normalizes_unknown_roles_to_staff(): void
+    {
+        $legacy = AdminAccount::create(['name' => 'Legacy Admin', 'email' => 'legacy@example.test', 'password' => 'password', 'role' => 'super_admin']);
+        $unknown = AdminAccount::create(['name' => 'Unknown Role', 'email' => 'unknown@example.test', 'password' => 'password', 'role' => 'manager']);
+
+        $rolesMigration = require database_path('migrations/2026_11_18_000003_normalize_admin_staff_roles.php');
+        $rolesMigration->up();
+
+        $this->assertSame('admin', $legacy->fresh()->role);
+        $this->assertSame('staff', $unknown->fresh()->role);
+    }
+
+    public function test_guest_tour_can_submit_and_receive_manual_payment_receipt(): void
+    {
+        Storage::fake('local');
+        $this->tourVan();
+
+        $bookingResponse = $this->postJson('/api/tour-bookings', $this->tourPayload())->assertCreated();
+        $paymentId = $bookingResponse->json('payment.id');
+        $token = $bookingResponse->json('payment.access_token');
+        $this->assertIsString($token);
+        $this->assertEquals(3100, (float) $bookingResponse->json('payment.deposit_amount'));
+
+        $this->getJson("/api/payments/{$paymentId}?access_token={$token}")->assertOk();
+        $this->getJson("/api/payments/{$paymentId}?access_token=".str_repeat('x', 64))->assertNotFound();
+
+        $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'access_token' => $token,
+            'gcash_reference' => 'GCASH12345',
+            'amount_paid' => '3100.00',
+            'receipt' => $this->fakePhoto('receipt.png'),
+        ], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('payment.status', 'Submitted');
+
+        $payment = \App\Models\BookingPayment::findOrFail($paymentId);
+        Storage::disk('local')->assertExists($payment->receipt_path);
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->get('/api/admin/payments/'.$paymentId.'/receipt')
+            ->assertOk()
+            ->assertHeader('content-type', 'image/png')
+            ->assertHeader('content-disposition', 'inline');
+
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->patchJson('/api/admin/payments/'.$paymentId.'/verify')
+            ->assertOk()
+            ->assertJsonPath('payment.status', 'Verified');
     }
 
     public function test_tour_booking_saves_pickup_and_emergency_details(): void

@@ -24,7 +24,7 @@ Developed as a final project for **Systems Analysis and Design (BSIT)**.
  
 ### Tour Van
  
-| Tour van reservation | Bicol route board |
+| Tour Van reservation | Bicol routes |
 | :---: | :---: |
 | ![Tour Van](screenshots/tourvan.png) | ![Tour routes](screenshots/tourvan-route.png) |
  
@@ -41,31 +41,37 @@ Developed as a final project for **Systems Analysis and Design (BSIT)**.
 - **Create an account and sign in**, with email verification.
 - **Recover a forgotten password** using the password-reset process.
 - **Browse vehicles** by category, view rates and availability, and choose rental dates using the booking calendar.
-- **Request a vehicle rental** with pick-up and return dates, contact details, driver’s license information, pick-up time and location, and optional notes.
+- **Request a vehicle rental** with pick-up and return dates, contact details, driver’s license information and ID photo, pick-up time and location, and optional notes.
 - **Plan a Bicol tour van trip** by choosing a route, date, and guest count. Tour requests can also include pick-up details, emergency contact information, notes, and optional add-ons such as pick-up service or extra stops.
+- **Browse the Bicol Route Board** on its own page and use the route details to plan a tour.
+- **Pay the 50% deposit manually by GCash QR** after a booking request, then upload the receipt for administrator verification.
 - **Review a booking request** before submitting it and see the estimated total.
 - **View booking history and status** for vehicle rentals and tours.
 - **Cancel pending bookings** from the customer account.
-- **Manage profile details**, including name, phone number, profile photo, and password.
-- **Read and submit reviews** with a rating from 1 to 5 stars.
+- **Manage profile details**, including username, phone number, profile photo, and password.
+- **Use dark mode** and show or hide passwords; password fields block clipboard and drag/drop actions.
+- **Read and submit reviews** with a rating from 1 to 5 stars. Approved reviews show a masked username.
 - **Book a tour as a guest**; a customer account is needed to book a vehicle rental, manage bookings, or submit a review.
 
-## Admin features
+## Admin and Staff features
 
-- **View dashboard statistics** for users, vehicles, vehicle bookings, and tour bookings.
+- **Navigate the dashboard, booking, and report/transaction pages** from the sidebar; management tables are paginated.
 - **Review booking details** and update vehicle or tour booking statuses: Pending, Confirmed, Cancelled, or Completed.
-- **See customer and booking information**, including dates, contact details, route or vehicle, pick-up details, add-ons, totals, and notes.
-- **View customer accounts and submitted reviews.**
-- **View fleet information and vehicle availability.**
+- **Export transaction reports as CSV** and review payment status and evidence.
 
-## Super Admin features
+## Admin-only features
 
-A Super Admin has the admin features above, plus the ability to:
+Admins have the features above, plus the ability to:
 
-- **Create admin accounts.**
+- **Create and manage Admin and Staff accounts.**
+- **Manage customer accounts**, including deleting accounts.
+- **Approve or reject submitted reviews** and see each review’s approval status.
+- **Verify or reject payment receipts**, access private license-ID images, and review audit logs.
 - **Add vehicles** with details, rates, categories, status, and an optional photo.
 - **Set vehicle availability** to Available, Limited, or Unavailable.
 - **Remove vehicles** from the fleet.
+
+Staff can review bookings and update booking statuses. They cannot manage accounts, vehicles, reviews, or payments.
 
 ## Booking statuses
 
@@ -74,7 +80,7 @@ A Super Admin has the admin features above, plus the ability to:
 - **Cancelled:** Cancelled by the customer while pending, or by an administrator.
 - **Completed:** The rental or tour has finished.
 
-**Please note:** Submitting a booking sends a request for approval; it does not automatically confirm the booking. RentWheels currently supports booking requests and management, not online payment processing.
+**Please note:** Submitting a booking sends a request for approval; it does not automatically confirm the booking. GCash payments are manual transfers: an administrator must verify each uploaded receipt. RentWheels does not connect to a payment gateway and never asks customers for their GCash MPIN or OTP.
 
 ---
 
@@ -136,7 +142,7 @@ cd rentwheels
 1. Start MySQL using XAMPP.
 2. Open phpMyAdmin.
 3. Create a database named `vehicle_rentals`.
-4. Import `backend/database/vehicle_rentals.sql`.
+4. Import `backend/database/vehicle_rentals.sql` once to create the base tables and starter admin account.
 ### 3. Configure the Backend
  
 ```bash
@@ -163,13 +169,15 @@ CACHE_STORE=file
 QUEUE_CONNECTION=sync
 ```
  
-Add the newest tables and columns (vehicle photos and the extra booking details), then start the server:
+Configure the database credentials in `backend\.env`, then apply the incremental schema updates after the one-time SQL import:
  
 ```bash
 php artisan migrate
 php artisan serve
 ```
  
+Run `php artisan migrate` again after pulling updates so new schema changes are applied. Do not re-import the SQL dump over a database containing bookings or users.
+
 Backend URL: `http://localhost:8000`
  
 ### 4. Configure the Frontend
@@ -194,7 +202,24 @@ The database file includes a Super Admin account:
 | ----------------------- | ----------- |
 | `admin@rentwheels.com`  | Super Admin |
  
-Ask your group for the password. Customers create their own accounts from the **Log in → Sign up** panel.
+Ask your group for the password. Customers create their own accounts from the **Log in → Sign up** panel. Admins can create Staff accounts from the Admin dashboard.
+
+## Manual GCash payments
+
+- The supplied QR image is served from `frontend/public/needs/gcash-qr.jpg`.
+- Configure `BOOKING_DEPOSIT_PERCENT`, `GCASH_RECIPIENT_NAME`, and `GCASH_QR_IMAGE` in `backend\.env` (defaults are 50%, the masked recipient label, and the supplied QR path).
+- Customers scan the QR in GCash, pay the exact deposit or balance shown, then submit their GCash reference and receipt image. Admins verify or reject receipts from **Reports and transactions**.
+- Uploaded license IDs and payment receipts are stored on Laravel's private `local` disk. Do not move them into `backend/public` or expose them through a public storage link.
+- Verify the QR recipient in the official GCash app before paying. The app must display the intended recipient; never rely only on the masked label shown on this site.
+
+## Collaborator workflow (Windows)
+
+1. Pull the latest repository changes.
+2. Start MySQL and ensure the `vehicle_rentals` database is available.
+3. In `backend`, run `composer install` if dependencies changed, then `php artisan migrate`.
+4. In `frontend`, run `npm install` if the package manifest changed.
+5. Start the Laravel and Vite development servers in separate terminals.
+6. Never share `.env`, private uploads, account passwords, or GCash verification codes. Keep personal environment values out of commits.
  
 ---
  

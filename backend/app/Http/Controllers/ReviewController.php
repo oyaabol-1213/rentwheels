@@ -16,8 +16,24 @@ class ReviewController extends Controller
         $limit = min(max((int) $request->query('limit', 6), 1), 50);
 
         return response()->json([
-            'reviews' => Review::orderByDesc('created_at')->orderByDesc('id')->limit($limit)
-                ->get(['id', 'reviewer_name', 'rating', 'review_text', 'created_at']),
+            'reviews' => Review::where('status', 'Approved')->orderByDesc('created_at')->orderByDesc('id')->limit($limit)
+                ->get(['id', 'reviewer_name', 'rating', 'review_text', 'created_at'])
+                ->map(function (Review $review) {
+                    $parts = preg_split('/\s+/', trim($review->reviewer_name), -1, PREG_SPLIT_NO_EMPTY);
+                    $last = count($parts) - 1;
+                    $review->reviewer_name = collect($parts)->map(function ($part, $index) use ($last) {
+                        $keepLast = $index === $last && strlen($part) > 1;
+                        $visible = $index === 0 ? substr($part, 0, 1) : '';
+                        if ($keepLast) {
+                            $visible .= str_repeat('*', max(1, strlen($part) - strlen($visible) - 1)).substr($part, -1);
+                        } else {
+                            $visible .= str_repeat('*', max(1, strlen($part) - strlen($visible)));
+                        }
+                        return $visible;
+                    })->implode(' ');
+
+                    return $review;
+                }),
         ]);
     }
 
@@ -40,8 +56,9 @@ class ReviewController extends Controller
             'reviewer_name' => $user->name,
             'rating' => $data['rating'],
             'review_text' => trim($data['review_text']),
+            'status' => 'Pending',
         ]);
 
-        return response()->json(['message' => 'success'], 201);
+        return response()->json(['message' => 'Review submitted for admin approval.'], 201);
     }
 }

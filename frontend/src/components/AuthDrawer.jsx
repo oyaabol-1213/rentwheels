@@ -6,7 +6,7 @@ import { errorMessage } from "../api.js";
 import PasswordInput from "./PasswordInput.jsx";
 
 const EMPTY_SIGNUP = { name: "", phone: "", email: "", password: "", confirm: "" };
-const SLIDE_MS = 500; // must match the animation time in app.css (.rw-card-* and .rw-overlay-*)
+const SLIDE_MS = 320; // just over the 0.3 s animation time in app.css (.rw-card-* and .rw-overlay-*)
 
 // Each card is always in one of these states. app.css has an animation for each one:
 //   hidden - waiting off-screen on the right (a closed drawer)
@@ -21,15 +21,6 @@ const CARD_CLASS = {
 const isOnTop = (state) => state === "enter";
 
 // Login/sign-up drawer state, panel switching, form submission, and dismissal.
-// The login and sign-up panels are two "cards" stacked on the right side of the screen.
-// - Opening: the card slides in from the right (hidden) to the left (visible).
-// - Switching: the card that is open closes like a drawer (slides back to the right) while the
-//   other card slides in, like shuffling a deck of cards.
-// - Closing (click the blurred page or press Esc): the cards slide back to the right.
-//
-// The slides use CSS keyframe animations. They start the moment a card gets its class, so they
-// do not depend on the browser having painted a "before" frame first (that is what made
-// the first version unreliable).
 export default function AuthDrawer() {
   const { drawer, openLogin, openSignup, closeDrawer, login, signup } = useAuth();
   const navigate = useNavigate();
@@ -231,7 +222,9 @@ export default function AuthDrawer() {
           {error && isSignup && <div role="alert" className="rw-pop mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
 
           <form onSubmit={submitSignup} className="mt-7 space-y-3">
-            <input style={{ "--i": 4 }} ref={signupNameRef} className={`rw-auth-item ${formInput}`} type="text" placeholder="Full name" autoComplete="name" required value={signupForm.name} onChange={(e) => setSignupForm({ ...signupForm, name: e.target.value })} />
+            <label style={{ "--i": 4 }} className="rw-auth-item block text-sm font-medium text-slate-700">Username
+              <input ref={signupNameRef} className={`mt-1.5 ${formInput}`} type="text" placeholder="Choose a username" autoComplete="username" maxLength={150} required value={signupForm.name} onChange={(e) => setSignupForm({ ...signupForm, name: e.target.value })} />
+            </label>
             <input style={{ "--i": 5 }} className={`rw-auth-item ${formInput}`} type="tel" placeholder="Phone number" autoComplete="tel" value={signupForm.phone} onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })} />
             <input style={{ "--i": 6 }} className={`rw-auth-item ${formInput}`} type="email" placeholder="Email" autoComplete="email" required value={signupForm.email} onChange={(e) => setSignupForm({ ...signupForm, email: e.target.value })} />
             <div style={{ "--i": 7 }} className="rw-auth-item">

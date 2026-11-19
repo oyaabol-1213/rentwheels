@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\TourBooking;
 use App\Models\Vehicle;
 use App\Models\VehicleBooking;
+use App\Models\AdminAuditLog;
+use App\Models\BookingPayment;
+use App\Services\BookingPaymentService;
 use App\Support\Accounts;
 use App\Support\Money;
 use Carbon\Carbon;
@@ -12,6 +15,8 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 class BookingController extends Controller
 {
@@ -20,6 +25,22 @@ class BookingController extends Controller
 
     // Philippine mobile number, e.g. 09123456789 or +639123456789 (spaces and dashes are removed first).
     private const PHONE_RULE = '/^(09|\+639)\d{9}$/';
+
+    private function recordAudit(string $actorType, ?int $actorId, string $action, string $entityType, int $entityId, array $details = []): void
+    {
+        if (! Schema::hasTable('admin_audit_logs')) {
+            return;
+        }
+
+        AdminAuditLog::create([
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+            'action' => $action,
+            'entity_type' => $entityType,
+            'entity_id' => (string) $entityId,
+            'details' => $details,
+        ]);
+    }
 
     /** Remove spaces, dashes and brackets so "0912 345 6789" passes the phone rule. */
     private function cleanPhones(Request $request, array $fields): void
@@ -57,6 +78,10 @@ class BookingController extends Controller
     // Return the signed-in customer's vehicle and tour booking history.
     public function myBookings()
     {
+        if (Accounts::isAdmin(Accounts::current())) {
+            return response()->json(['message' => 'Admin and Staff accounts cannot make customer bookings.'], 403);
+        }
+
         $userId = Auth::guard('web')->id();
 
         if (! $userId) {
@@ -65,8 +90,12 @@ class BookingController extends Controller
 
         $vehicleBookings = VehicleBooking::where('user_id', $userId)
             ->orderByDesc('created_at')
+            ->get();
+        $vehiclePayments = BookingPayment::where('booking_type', 'vehicle')
+            ->whereIn('booking_id', $vehicleBookings->pluck('id'))
             ->get()
-            ->map(fn ($booking) => [
+            ->keyBy('booking_id');
+        $vehicleBookings = $vehicleBookings->map(fn ($booking) => [
                 'id' => $booking->id,
                 'type' => 'vehicle',
                 'status' => $booking->status ?? 'Pending',
@@ -84,12 +113,17 @@ class BookingController extends Controller
                 'pickup_time' => $booking->pickup_time,
                 'pickup_location' => $booking->pickup_location,
                 'notes' => $booking->notes,
+                'payment' => $this->paymentSummary($vehiclePayments->get($booking->id)),
             ]);
 
         $tourBookings = TourBooking::where('user_id', $userId)
             ->orderByDesc('created_at')
+            ->get();
+        $tourPayments = BookingPayment::where('booking_type', 'tour')
+            ->whereIn('booking_id', $tourBookings->pluck('id'))
             ->get()
-            ->map(fn ($booking) => [
+            ->keyBy('booking_id');
+        $tourBookings = $tourBookings->map(fn ($booking) => [
                 'id' => $booking->id,
                 'type' => 'tour',
                 'status' => $booking->status ?? 'Pending',
@@ -109,12 +143,31 @@ class BookingController extends Controller
                 'emergency_contact' => $booking->emergency_contact,
                 'emergency_phone' => $booking->emergency_phone,
                 'notes' => $booking->notes,
+                'payment' => $this->paymentSummary($tourPayments->get($booking->id)),
             ]);
 
         return response()->json([
             'vehicle_bookings' => $vehicleBookings,
             'tour_bookings' => $tourBookings,
         ]);
+    }
+
+    private function paymentSummary(?BookingPayment $payment): ?array
+    {
+        if (! $payment) {
+            return null;
+        }
+
+        return [
+            'id' => $payment->id,
+            'booking_reference' => $payment->booking_reference,
+            'transaction_reference' => $payment->transaction_reference,
+            'status' => $payment->status,
+            'amount_due' => (float) $payment->amount_due,
+            'amount_paid' => (float) $payment->amount_paid,
+            'remaining_balance' => max(0, round((float) $payment->total_amount - (float) $payment->amount_paid, 2)),
+            'rejection_reason' => $payment->rejection_reason,
+        ];
     }
 
     // Customers may cancel only their own pending reservations.
@@ -160,7 +213,7 @@ class BookingController extends Controller
     }
 
     // Validate availability and create a vehicle reservation with server-calculated pricing.
-    public function storeVehicle(Request $request)
+    public function storeVehicle(Request $request, BookingPaymentService $payments)
     {
         if (Accounts::isAdmin(Accounts::current())) {
             return response()->json(['message' => self::ADMIN_BLOCK], 403);
@@ -178,6 +231,10 @@ class BookingController extends Controller
             'pickup_time' => ['required', 'date_format:H:i'],
             'pickup_location' => ['required', 'string', 'max:200'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'license_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'payment_proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'payment_method' => ['required', 'in:GCash'],
+            'agreed_to_policies' => ['required', 'accepted'],
         ], [
             'required' => 'Missing booking details.',
             'phone.regex' => 'Please enter a valid mobile number, like 09123456789.',
@@ -189,7 +246,14 @@ class BookingController extends Controller
 
         $pickup = Carbon::parse($data['pickup_date'])->startOfDay();
         $return = Carbon::parse($data['return_date'])->startOfDay();
-        $result = DB::transaction(function () use ($data, $pickup, $return) {
+        $licenseImagePath = $request->hasFile('license_photo')
+            ? $request->file('license_photo')->store('bookings/licenses', 'local')
+            : null;
+        $paymentProofPath = $request->hasFile('payment_proof')
+            ? $request->file('payment_proof')->store('bookings/payments', 'local')
+            : null;
+
+        $result = DB::transaction(function () use ($data, $pickup, $return, $licenseImagePath, $paymentProofPath, $payments) {
             $vehicle = Vehicle::whereKey($data['vehicle_id'])->lockForUpdate()->firstOrFail();
             if (strcasecmp($vehicle->status, 'Unavailable') === 0) {
                 return response()->json(['message' => 'This vehicle is currently unavailable.'], 422);
@@ -231,15 +295,40 @@ class BookingController extends Controller
                 'pickup_location' => trim($data['pickup_location']),
                 'notes' => isset($data['notes']) ? trim($data['notes']) : null,
             ]);
+            if ($licenseImagePath && Schema::hasColumn('vehicle_bookings', 'license_image_path')) {
+                $booking->license_image_path = $licenseImagePath;
+            }
+            if (Schema::hasColumn('vehicle_bookings', 'payment_proof_path')) {
+                $booking->payment_proof_path = $paymentProofPath;
+            }
+            if (Schema::hasColumn('vehicle_bookings', 'payment_status') && $paymentProofPath) {
+                $booking->payment_status = 'Submitted';
+            }
+            $booking->save();
+            $payment = $payments->initialize($booking, 'vehicle', false);
+            $this->recordAudit('customer', Auth::guard('web')->id(), 'booking_created', 'vehicle_booking', $booking->id);
+            if ($paymentProofPath) {
+                $this->recordAudit('customer', Auth::guard('web')->id(), 'payment_proof_submitted', 'vehicle_booking', $booking->id, ['payment_status' => 'Submitted']);
+            }
 
-            return response()->json(['message' => 'Booking request submitted.', 'booking' => $booking], 201);
+            return response()->json([
+                'message' => 'Booking request submitted.',
+                'booking' => $booking,
+                'payment' => [
+                    'id' => $payment['payment']->id,
+                    'booking_reference' => $payment['payment']->booking_reference,
+                    'transaction_reference' => $payment['payment']->transaction_reference,
+                    'deposit_amount' => $payment['payment']->deposit_amount,
+                    'access_token' => $payment['guest_token'],
+                ],
+            ], 201);
         });
 
         return $result;
     }
 
     // Validate the Tour Van reservation, add-ons, and server-calculated total.
-    public function storeTour(Request $request)
+    public function storeTour(Request $request, BookingPaymentService $payments)
     {
         if (Accounts::isAdmin(Accounts::current())) {
             return response()->json(['message' => self::ADMIN_BLOCK], 403);
@@ -260,6 +349,9 @@ class BookingController extends Controller
             'emergency_phone' => ['nullable', 'required_with:emergency_contact', 'regex:' . self::PHONE_RULE],
             'add_ons.pickup' => ['sometimes', 'boolean'],
             'add_ons.extra_stops' => ['sometimes', 'integer', 'min:0', 'max:20'],
+            'payment_proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'payment_method' => ['required', 'in:GCash'],
+            'agreed_to_policies' => ['required', 'accepted'],
         ], [
             'required' => 'Please complete the tour booking form.',
             'phone.regex' => 'Please enter a valid mobile number, like 09123456789.',
@@ -268,7 +360,11 @@ class BookingController extends Controller
             'pickup_time.date_format' => 'Please choose a valid pick-up time.',
         ]);
 
-        $result = DB::transaction(function () use ($data) {
+        $paymentProofPath = $request->hasFile('payment_proof')
+            ? $request->file('payment_proof')->store('bookings/payments', 'local')
+            : null;
+
+        $result = DB::transaction(function () use ($data, $paymentProofPath, $payments) {
             $van = Vehicle::where('type', 'Tour Van')->orderBy('id')->lockForUpdate()->firstOrFail();
             if (strcasecmp($van->status, 'Unavailable') === 0) {
                 return response()->json(['message' => 'The tour van is currently unavailable.'], 422);
@@ -329,10 +425,30 @@ class BookingController extends Controller
                 'addon_total' => Money::format($addonTotal),
                 'total_price' => Money::format($basePrice + $addonTotal),
             ]);
+            if (Schema::hasColumn('tour_bookings', 'payment_proof_path')) {
+                $booking->payment_proof_path = $paymentProofPath;
+            }
+            if (Schema::hasColumn('tour_bookings', 'payment_status') && $paymentProofPath) {
+                $booking->payment_status = 'Submitted';
+            }
+            $booking->save();
+            $payment = $payments->initialize($booking, 'tour', ! Auth::guard('web')->check());
+            $actorType = Auth::guard('web')->check() ? 'customer' : 'guest';
+            $this->recordAudit($actorType, Auth::guard('web')->id(), 'booking_created', 'tour_booking', $booking->id);
+            if ($paymentProofPath) {
+                $this->recordAudit($actorType, Auth::guard('web')->id(), 'payment_proof_submitted', 'tour_booking', $booking->id, ['payment_status' => 'Submitted']);
+            }
 
             return response()->json([
                 'message' => 'Tour booking request submitted.',
                 'booking' => $booking,
+                'payment' => [
+                    'id' => $payment['payment']->id,
+                    'booking_reference' => $payment['payment']->booking_reference,
+                    'transaction_reference' => $payment['payment']->transaction_reference,
+                    'deposit_amount' => $payment['payment']->deposit_amount,
+                    'access_token' => $payment['guest_token'],
+                ],
             ], 201);
         });
 

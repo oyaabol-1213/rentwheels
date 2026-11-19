@@ -50,7 +50,7 @@ export default function FAQ() {
                   {question}
                   <span className="text-xl text-orange-600 transition group-open:rotate-45" aria-hidden="true">+</span>
                 </summary>
-                <p className="mt-3 pr-8 leading-7 text-slate-600">{answer}</p>
+                <p className="rw-fade-up mt-3 pr-8 leading-7 text-slate-600">{answer}</p>
               </details>
             ))}
           </div>

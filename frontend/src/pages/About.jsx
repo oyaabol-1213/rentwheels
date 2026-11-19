@@ -1,5 +1,6 @@
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
+import Reveal from "../components/Reveal.jsx";
 import { useDocumentTitle } from "../hooks.js";
 
 const SERVICES = [
@@ -52,12 +53,14 @@ export default function About() {
           <div className="mx-auto max-w-7xl">
             <div className="text-center"><p className="text-xs font-bold uppercase tracking-[0.25em] text-orange-600">How we help</p><h2 className="mt-2 text-3xl font-bold text-slate-950">Our services</h2></div>
             <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {SERVICES.map(([icon, title, text]) => (
-                <article key={title} className="rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
+              {SERVICES.map(([icon, title, text], index) => (
+                <Reveal key={title} delay={index * 80} className="h-full">
+                <article className="rw-lift h-full rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
                   <span className="grid h-12 w-12 place-items-center rounded-xl bg-orange-100 text-2xl" aria-hidden="true">{icon}</span>
                   <h3 className="mt-4 font-bold text-slate-900">{title}</h3>
                   <p className="mt-2 text-sm leading-6 text-slate-600">{text}</p>
                 </article>
+                </Reveal>
               ))}
             </div>
           </div>
@@ -69,11 +72,13 @@ export default function About() {
             <h2 className="mt-2 text-3xl font-bold text-slate-950">Travel made more accessible</h2>
             <p className="mt-5 leading-7 text-slate-600"><strong className="text-slate-900">RentWheels</strong> was founded by travel enthusiasts who wanted to make vehicle rentals accessible to everyone. Our vision is a trustworthy rental service that makes every journey safe, enjoyable, and hassle-free. That commitment drives our focus on quality vehicles and helpful service for customers.</p>
             <div className="mt-8 grid grid-cols-2 gap-3">
-              {TEAM.map((person) => (
-                <article key={person.name} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                  <img className="h-36 w-full object-cover" src={`/needs/${person.image}`} alt={person.name} />
+              {TEAM.map((person, index) => (
+                <Reveal key={person.name} delay={index * 80}>
+                <article className="rw-lift group overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <img className="rw-zoom h-36 w-full object-cover" src={`/needs/${person.image}`} alt={person.name} />
                   <h3 className="p-3 text-sm font-semibold text-slate-800">{person.name}</h3>
                 </article>
+                </Reveal>
               ))}
             </div>
           </div>

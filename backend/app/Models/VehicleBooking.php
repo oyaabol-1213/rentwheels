@@ -12,7 +12,8 @@ class VehicleBooking extends Model
     protected $fillable = [
         'user_id', 'vehicle_id', 'customer_name', 'vehicle_name', 'vehicle_price',
         'pickup_date', 'return_date', 'rental_days', 'total_price', 'status', 'add_ons', 'addon_total',
-        'phone', 'license_number', 'pickup_time', 'pickup_location', 'notes',
+        'phone', 'license_number', 'license_image_path', 'payment_proof_path', 'payment_status',
+        'pickup_time', 'pickup_location', 'notes',
     ];
 
     protected $casts = ['add_ons' => 'array'];

@@ -12,7 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // API authorization aliases for customers, admins, and Super Admins.
+        // API authorization aliases for customers, admins, and staff.
         $middleware->alias([
             'account' => \App\Http\Middleware\EnsureAccount::class,
             'admin'   => \App\Http\Middleware\EnsureAdmin::class,

@@ -20,6 +20,11 @@ class Accounts
         return $account instanceof AdminAccount;
     }
 
+    public static function isFullAdmin(?Authenticatable $account): bool
+    {
+        return $account instanceof AdminAccount && $account->isAdmin();
+    }
+
     public static function avatarUrl($account): string
     {
         $path = $account->profile_image ?? null;
@@ -40,8 +45,8 @@ class Accounts
             'first_name' => $name !== '' ? explode(' ', $name)[0] : '',
             'email' => $account->email,
             'phone' => $account->phone,
-            'role' => $isAdmin ? $account->role : 'user',
-            'account_type' => $isAdmin ? 'admin' : 'user',
+            'role' => $isAdmin ? $account->role : 'customer',
+            'account_type' => $isAdmin ? 'admin' : 'customer',
             'avatar_url' => self::avatarUrl($account),
             'created_at' => optional($account->created_at)->toDateTimeString(),
         ];

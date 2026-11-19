@@ -23,6 +23,44 @@ body {
   background: linear-gradient(180deg, #fffaf5 0%, #edd9c4 100%);
 }
 
+html.dark body {
+  background: #0b1220;
+  color: #e2e8f0;
+}
+
+html.dark .bg-white,
+html.dark [class~="bg-white/80"],
+html.dark [class~="bg-white/90"],
+html.dark [class~="bg-white/95"] { background-color: #111827 !important; }
+html.dark .bg-slate-50,
+html.dark .bg-gray-50,
+html.dark [class~="bg-slate-50/70"] { background-color: #0f172a !important; }
+html.dark .bg-slate-100,
+html.dark .bg-gray-100,
+html.dark .bg-gray-200 { background-color: #1e293b !important; }
+html.dark .bg-orange-50,
+html.dark .bg-orange-100,
+html.dark [class~="bg-orange-50/60"] { background-color: #252b35 !important; }
+html.dark .bg-gradient-to-b { background-image: linear-gradient(180deg, #111827 0%, #0b1220 100%) !important; }
+html.dark .text-slate-950,
+html.dark .text-slate-900 { color: #f8fafc !important; }
+html.dark .text-slate-800,
+html.dark .text-slate-700 { color: #e2e8f0 !important; }
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-slate-400 { color: #a7b3c5 !important; }
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-orange-100,
+html.dark .border-orange-200 { border-color: #334155 !important; }
+html.dark [class*="ring-slate-"] { --tw-ring-color: #334155 !important; }
+html.dark input:not([type="checkbox"]),
+html.dark select,
+html.dark textarea { background-color: #0f172a; color: #f8fafc; border-color: #475569; }
+html.dark input::placeholder,
+html.dark textarea::placeholder { color: #94a3b8; }
+
 /* ---------- Animations ---------- */
 
 @keyframes rw-fade-in {
@@ -40,6 +78,14 @@ body {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Page change: only opacity changes, so the page below is never moved or re-laid out.
+   (No transform here on purpose: a transform on the wrapper would break position: fixed popups.) */
+@keyframes rw-page-in {
+  from { opacity: 0.4; }
+  to { opacity: 1; }
+}
+.rw-page { animation: rw-page-in 0.25s ease-out backwards; }
+
 @keyframes rw-draw {
   to { stroke-dashoffset: 0; }
 }
@@ -49,14 +95,9 @@ body {
   100% { transform: scale(1.5); opacity: 0; }
 }
 
-/* Every page fades in when you open it (opacity only, so fixed popups still work). */
-main {
-  animation: rw-fade-in 0.5s ease both;
-}
-
-.rw-fade-up { animation: rw-fade-up 0.5s var(--rw-ease) both; }
-.rw-pop { animation: rw-pop 0.35s var(--rw-ease) both; }
-.rw-fade-in { animation: rw-fade-in 0.25s ease both; }
+.rw-fade-up { animation: rw-fade-up 0.25s var(--rw-ease) both; }
+.rw-pop { animation: rw-pop 0.2s var(--rw-ease) both; }
+.rw-fade-in { animation: rw-fade-in 0.16s ease both; }
 
 /* Scroll reveal (see components/Reveal.jsx). A keyframe animation, so it always plays when the card appears. */
 @keyframes rw-reveal {
@@ -65,8 +106,38 @@ main {
 }
 .rw-reveal { opacity: 0; }
 .rw-reveal.is-visible {
-  animation: rw-reveal 0.6s var(--rw-ease) both;
+  animation: rw-reveal 0.35s var(--rw-ease) both;
   animation-delay: var(--rw-delay, 0ms);
+}
+
+@keyframes rw-route-change {
+  from { opacity: 0.7; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes rw-image-enter {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
+}
+
+.rw-route-change { animation: rw-route-change 0.18s var(--rw-ease) both; }
+.rw-crossfade { animation: rw-fade-in 0.45s ease both; }
+.rw-image-enter { animation: rw-image-enter 0.22s ease-out both; }
+.rw-lift {
+  transition: translate 0.2s var(--rw-ease), box-shadow 0.2s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+@media (hover: hover) {
+  .rw-lift:hover {
+    translate: 0 -4px;
+    box-shadow: 0 14px 26px -14px rgba(15, 23, 42, 0.3);
+  }
+}
+
+/* Small shared pieces: image zoom inside a card and the FAQ answer reveal. */
+.rw-zoom { transition: transform 0.35s var(--rw-ease); }
+@media (hover: hover) {
+  .group:hover .rw-zoom { transform: scale(1.05); }
 }
 
 /* Login / sign-up panel: each card state has its own keyframe animation (see AuthDrawer.jsx).
@@ -85,25 +156,25 @@ main {
 }
 
 .rw-card-hidden { transform: translateX(100%); }
-.rw-card-enter { animation: rw-slide-in 0.5s var(--rw-ease) both; }
-.rw-card-exit { animation: rw-slide-out 0.5s var(--rw-ease) both; }
+.rw-card-enter { animation: rw-slide-in 0.3s var(--rw-ease) both; }
+.rw-card-exit { animation: rw-slide-out 0.3s var(--rw-ease) both; }
 .rw-auth-card { will-change: transform; backface-visibility: hidden; }
 
-.rw-overlay-in { animation: rw-fade-in 0.5s ease both; }
-.rw-overlay-out { animation: rw-fade-out 0.5s ease both; }
+.rw-overlay-in { animation: rw-fade-in 0.3s ease both; }
+.rw-overlay-out { animation: rw-fade-out 0.3s ease both; }
 
 /* Login / sign-up cards: the text inside fades up one line at a time once the card is on top. */
 .rw-auth-card.is-active .rw-auth-item {
-  animation: rw-fade-up 0.55s var(--rw-ease) both;
-  animation-delay: calc(var(--i, 0) * 60ms + 250ms);
+  animation: rw-fade-up 0.3s var(--rw-ease) both;
+  animation-delay: calc(var(--i, 0) * 35ms + 150ms);
 }
 
 /* Buttons: a soft lift on hover and a small press effect on click. */
 .rw-btn {
-  transition: transform 0.2s var(--rw-ease), box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.12s var(--rw-ease), background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
-.rw-btn:not(:disabled):hover { transform: translateY(-2px); }
-.rw-btn:not(:disabled):active { transform: translateY(0) scale(0.97); }
+.rw-btn:not(:disabled):hover { transform: translateY(-1px); }
+.rw-btn:not(:disabled):active { transform: scale(0.99); }
 
 /* Animated success check mark */
 .rw-check-circle {
@@ -116,3 +187,9 @@ main {
   stroke-dashoffset: 48;
   animation: rw-draw 0.35s ease 0.6s forwards;
 }
+
+@media (hover: none) {
+  .rw-btn:not(:disabled):hover { transform: none; }
+}
+
+/* Animations always play (the old reduced-motion override hid every animation on laptops with Windows animation effects turned off). */

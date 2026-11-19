@@ -85,6 +85,10 @@ class AuthController extends Controller
     // No session is started here: the customer must verify the code first.
     public function signup(Request $request)
     {
+        if ($request->filled('email')) {
+            $request->merge(['email' => strtolower(trim((string) $request->input('email')))]);
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:191', 'unique:admin_accounts,email'],
@@ -95,10 +99,11 @@ class AuthController extends Controller
             'required' => 'Missing fields',
         ]);
 
-        $email = trim($data['email']);
+        $email = $data['email'];
         $existing = User::whereRaw('LOWER(email) = ?', [strtolower($email)])->first();
+        $existingAdmin = AdminAccount::whereRaw('LOWER(email) = ?', [strtolower($email)])->exists();
 
-        if ($existing && $existing->hasVerifiedEmail()) {
+        if ($existingAdmin || ($existing && $existing->hasVerifiedEmail())) {
             throw ValidationException::withMessages(['email' => 'Email already exists']);
         }
 

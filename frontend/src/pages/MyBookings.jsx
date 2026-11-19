@@ -24,6 +24,26 @@ function Detail({ label, value }) {
   return <div><span className="block text-xs uppercase tracking-[0.2em] text-slate-400">{label}</span>{value}</div>;
 }
 
+function PaymentDetails({ payment }) {
+  if (!payment) return null;
+  const canPay = payment.remaining_balance > 0 && payment.status !== "Submitted";
+
+  return (
+    <div className="mt-4 rounded-2xl border border-orange-100 bg-orange-50/70 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-semibold text-slate-900">Payment · {payment.booking_reference}</p>
+          <p className="mt-1 text-xs text-slate-600">Transaction {payment.transaction_reference} · {payment.status}</p>
+        </div>
+        {canPay && <Link to={`/payment/gcash/${payment.id}`} className="rounded-full bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700">{payment.status === "Verified" ? "Pay remaining balance" : payment.status === "Rejected" ? "Resubmit receipt" : "Pay deposit"}</Link>}
+      </div>
+      <p className="mt-2 text-xs text-slate-600">Paid PHP {payment.amount_paid.toFixed(2)} · Balance PHP {payment.remaining_balance.toFixed(2)}</p>
+      {payment.status === "Submitted" && <p className="mt-2 text-xs text-sky-800">Receipt submitted and waiting for administrator verification.</p>}
+      {payment.rejection_reason && <p className="mt-2 text-xs text-rose-800">Receipt rejected: {payment.rejection_reason}</p>}
+    </div>
+  );
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -62,7 +82,10 @@ export default function MyBookings() {
       return;
     }
 
-    if (user) {
+    if (user?.account_type === "admin") {
+      setLoadingBookings(false);
+      setNotice({ type: "error", text: "Admin accounts cannot make customer bookings." });
+    } else if (user) {
       loadBookings();
     }
   }, [loading, user, navigate]);
@@ -114,7 +137,13 @@ export default function MyBookings() {
 
         {notice && <div role="status" className={`rounded-xl border px-4 py-3 text-sm ${notice.type === "error" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{notice.text}</div>}
 
-        {loadingBookings ? (
+        {user?.account_type === "admin" ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+            <h2 className="text-xl font-semibold text-slate-900">Bookings are for customers</h2>
+            <p className="mt-2 text-slate-600">Admin and Staff accounts cannot make or manage customer bookings from this page.</p>
+            <Link to="/admin" className="rw-btn mt-5 inline-flex rounded-full bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white">Go to Admin dashboard</Link>
+          </section>
+        ) : loadingBookings ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">Loading bookings…</div>
         ) : (
           <>
@@ -157,6 +186,7 @@ export default function MyBookings() {
                         <div className="md:col-span-4"><Detail label="Special requests" value={booking.notes} /></div>
                       </div>
                       {booking.add_ons?.length > 0 && <p className="mt-3 text-sm text-slate-600">Add-ons: {booking.add_ons.map((addon) => `${addon.label} × ${addon.quantity}`).join(", ")} <span className="font-semibold">({booking.addon_total})</span></p>}
+                      <PaymentDetails payment={booking.payment} />
 
                       {booking.status === "Pending" && (
                         <div className="mt-4 flex justify-end">
@@ -214,6 +244,7 @@ export default function MyBookings() {
                         <div className="md:col-span-4"><Detail label="Special requests" value={booking.notes} /></div>
                       </div>
                       {booking.add_ons?.length > 0 && <p className="mt-3 text-sm text-slate-600">Add-ons: {booking.add_ons.map((addon) => `${addon.label} × ${addon.quantity}`).join(", ")} <span className="font-semibold">({booking.addon_total})</span></p>}
+                      <PaymentDetails payment={booking.payment} />
 
                       {booking.status === "Pending" && (
                         <div className="mt-4 flex justify-end">

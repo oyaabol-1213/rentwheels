@@ -18,7 +18,7 @@ class BookingAvailabilityTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
+        foreach (['booking_payment_events', 'booking_payments', 'vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -97,12 +97,20 @@ class BookingAvailabilityTest extends TestCase
             $table->string('emergency_phone')->nullable();
             $table->timestamp('created_at')->nullable();
         });
+
+        $paymentsMigration = require database_path('migrations/2026_11_18_000002_create_manual_booking_payments.php');
+        $paymentsMigration->up();
     }
 
     /** The extra details every tour request now needs. */
     private function tourDetails(): array
     {
-        return ['pickup_location' => 'Legazpi City Hall', 'pickup_time' => '08:00'];
+        return [
+            'pickup_location' => 'Legazpi City Hall',
+            'pickup_time' => '08:00',
+            'payment_method' => 'GCash',
+            'agreed_to_policies' => '1',
+        ];
     }
 
     public function test_vehicle_booking_rejects_overlapping_dates(): void
@@ -112,6 +120,7 @@ class BookingAvailabilityTest extends TestCase
             'email' => 'customer@example.test',
             'password' => 'password',
         ]);
+        $customer->forceFill(['email_verified_at' => now()])->save();
         $vehicle = Vehicle::create([
             'name' => 'Test Car',
             'type' => 'Car',
@@ -145,6 +154,8 @@ class BookingAvailabilityTest extends TestCase
                 'license_number' => 'N01-23-456789',
                 'pickup_time' => '09:00',
                 'pickup_location' => 'Legazpi Airport',
+                'payment_method' => 'GCash',
+                'agreed_to_policies' => '1',
             ])
             ->assertUnprocessable()
             ->assertJsonPath('message', 'This vehicle is already booked for part of the selected dates.');

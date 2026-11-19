@@ -6,6 +6,7 @@ import AvailabilityCalendar, { rangeHasBookedDate } from "../components/Availabi
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
 import { BookingSuccessModal, ConfirmBookingModal } from "../components/BookingModals.jsx";
+import PaymentMethodSelector from "../components/PaymentMethodSelector.jsx";
 import { CATEGORY_TABS, needsUrl, withMeta } from "../data/vehicleCatalog.js";
 import { formatDisplayDate, formatPeso, priceNumber, rentalDays, todayISO } from "../utils/money.js";
 import { cleanPhone, formatLicenseNumber, formatTime, isValidLicense, isValidPhone } from "../utils/validators.js";
@@ -22,6 +23,7 @@ const STATUS_BADGE = {
 };
 
 const inputClass = "mt-1.5 w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition hover:border-slate-400 focus:border-orange-500 focus:ring-4 focus:ring-orange-100";
+const MAX_BOOKING_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 const futureISO = () => {
   const date = new Date();
@@ -43,6 +45,7 @@ export default function Vehicles() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [license, setLicense] = useState("");
+  const [licensePhoto, setLicensePhoto] = useState(null);
   const [pickupTime, setPickupTime] = useState("");
   const [pickupLocation, setPickupLocation] = useState("");
   const [notes, setNotes] = useState("");
@@ -91,13 +94,14 @@ export default function Vehicles() {
       return;
     }
     if (isAdmin) {
-      setNotice({ type: "error", text: "Admin accounts cannot make customer bookings." });
+      setNotice({ type: "error", text: "Admin and Staff accounts cannot make customer bookings." });
       return;
     }
     setChosen(vehicle);
     setName(user?.name || "");
     setPhone(user?.phone || "");
     setLicense("");
+    setLicensePhoto(null);
     setPickupTime("");
     setPickupLocation("");
     setNotes("");
@@ -155,6 +159,10 @@ export default function Vehicles() {
       setFormError("Please enter your driver's license number (letters, numbers and dashes only).");
       return;
     }
+    if (!licensePhoto) {
+      setFormError("Please attach a clear photo of your driver's license ID.");
+      return;
+    }
     if (!pickupTime) {
       setFormError("Please choose a pick-up time.");
       return;
@@ -175,6 +183,7 @@ export default function Vehicles() {
         ["Name", name.trim()],
         ["Mobile number", cleanPhone(phone)],
         ["Driver's license", license.trim().toUpperCase()],
+        ["License ID photo", licensePhoto?.name],
         ["Pick-up date", `${formatDisplayDate(pickup)} at ${formatTime(pickupTime)}`],
         ["Return date", formatDisplayDate(ret)],
         ["Duration", `${days} ${days === 1 ? "day" : "days"}`],
@@ -188,7 +197,8 @@ export default function Vehicles() {
     setSaving(true);
     setConfirmError("");
     try {
-      const { data } = await api.post("/vehicle-bookings", {
+      const body = new FormData();
+      Object.entries({
         customer_name: name.trim(),
         vehicle_id: chosen.id,
         pickup_date: pickup,
@@ -198,8 +208,12 @@ export default function Vehicles() {
         pickup_time: pickupTime,
         pickup_location: pickupLocation.trim(),
         notes: notes.trim(),
-      });
-      setSuccess({ reference: data.booking.id, rows: summaryRows, total: data.booking.total_price });
+        payment_method: "GCash",
+        agreed_to_policies: "1",
+      }).forEach(([key, value]) => body.append(key, value));
+      body.append("license_photo", licensePhoto);
+      const { data } = await api.post("/vehicle-bookings", body);
+      setSuccess({ reference: data.booking.id, rows: summaryRows, total: data.booking.total_price, payment: data.payment });
       setConfirming(false);
       setChosen(null);
     } catch (err) {
@@ -221,7 +235,7 @@ export default function Vehicles() {
       <main>
         {/* Fleet introduction and category filters. */}
         <section className="relative flex min-h-[300px] items-center justify-center overflow-hidden px-4 py-20 text-center text-white sm:min-h-[380px]">
-          <img className="absolute inset-0 h-full w-full object-cover" src={needsUrl(currentTab?.hero || "featured-Picsart-AiImageEnhancer.jpg")} alt="" aria-hidden="true" />
+          <img className="absolute inset-0 h-full w-full object-cover" src={needsUrl(currentTab?.hero || "featured-Picsart-AiImageEnhancer.jpg")} alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-slate-950/55 to-slate-950/25" />
           <div className="max-w-3xl">
             <p className="text-sm font-bold uppercase tracking-[0.3em] text-orange-300">RentWheels Fleet</p>
@@ -240,11 +254,11 @@ export default function Vehicles() {
                   key={tab.key}
                   aria-pressed={active}
                   onClick={() => setTabKey(tab.key)}
-                  className={`group flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center transition duration-300 hover:-translate-y-0.5 hover:shadow-md ${
+                  className={`rw-lift group flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-4 text-center hover:shadow-md ${
                     active ? "border-orange-500 bg-orange-50 text-slate-950 shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:bg-orange-50/60"
                   }`}
                 >
-                  <img className="h-9 w-9 object-contain transition duration-300 group-hover:scale-110" src={`/needs/${tab.icon}`} alt="" />
+                  <img className="h-9 w-9 object-contain transition duration-150 group-hover:scale-105" src={`/needs/${tab.icon}`} alt="" loading="lazy" decoding="async" />
                   <span className="text-sm font-semibold">{tab.label}</span>
                   {active && <span className="h-0.5 w-12 rounded-full bg-orange-600" />}
                 </button>
@@ -274,9 +288,9 @@ export default function Vehicles() {
               {currentTab.items.map((vehicle, index) => {
                 const unavailable = vehicle.status?.toLowerCase() === "unavailable";
                 return (
-                  <article key={`${currentTab.key}-${vehicle.id}`} style={{ animationDelay: `${index * 70}ms` }} className="rw-fade-up group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1.5 hover:shadow-xl">
+                  <article key={`${currentTab.key}-${vehicle.id}`} style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }} className="rw-fade-up rw-lift group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
                     <div className="relative h-56 overflow-hidden bg-slate-100">
-                      <img className="h-full w-full object-cover transition duration-500 group-hover:scale-105" src={vehicle.imageUrl} alt={vehicle.name} />
+                      <img className="h-full w-full object-cover transition duration-200 group-hover:scale-105" src={vehicle.imageUrl} alt={vehicle.name} loading="lazy" decoding="async" />
                       {vehicle.deal && <span className="absolute left-4 top-4 rounded-full bg-orange-600 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">Special deal</span>}
                       {vehicle.status && vehicle.status !== "Available" && (
                         <span className={`absolute right-4 top-4 rounded-full px-3 py-1 text-xs font-semibold shadow ${STATUS_BADGE[vehicle.status] || "bg-white text-slate-700"}`}>{vehicle.status}</span>
@@ -305,7 +319,7 @@ export default function Vehicles() {
 
       {/* Reservation details, rental-date calendar, and price estimate. */}
       {chosen && (
-        <div className="rw-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-4 backdrop-blur-sm" onClick={(event) => event.target === event.currentTarget && !confirming && setChosen(null)}>
+        <div className="rw-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4" onClick={(event) => event.target === event.currentTarget && !confirming && setChosen(null)}>
           <section role="dialog" aria-modal="true" aria-labelledby="booking-title" className="rw-pop my-auto w-full max-w-2xl rounded-3xl bg-white p-5 shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -326,6 +340,21 @@ export default function Vehicles() {
                 </label>
                 <label className="block text-sm font-medium text-slate-700">Driver's license no.
                   <input className={inputClass} type="text" required placeholder="N01-23-456789" maxLength={13} value={license} onChange={(event) => setLicense(formatLicenseNumber(event.target.value))} />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">License ID photo
+                  <input className={`${inputClass} file:mr-3 file:rounded-lg file:border-0 file:bg-orange-50 file:px-3 file:py-1.5 file:font-semibold file:text-orange-700`} type="file" accept="image/jpeg,image/png,image/webp" required onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return setLicensePhoto(null);
+                    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > MAX_BOOKING_UPLOAD_BYTES) {
+                      setLicensePhoto(null);
+                      event.target.value = "";
+                      setFormError("License ID photo must be a JPG, PNG, or WEBP image up to 5 MB.");
+                      return;
+                    }
+                    setFormError("");
+                    setLicensePhoto(file);
+                  }} />
+                  <span className="mt-1 block text-xs text-slate-500">JPG, PNG, or WEBP; up to 5 MB. Your ID is only visible to admins.</span>
                 </label>
                 <label className="block text-sm font-medium text-slate-700">Pick-up time
                   <input className={inputClass} type="time" required value={pickupTime} onChange={(event) => setPickupTime(event.target.value)} />
@@ -364,6 +393,7 @@ export default function Vehicles() {
               <label className="block text-sm font-medium text-slate-700">Special requests <span className="font-normal text-slate-400">(optional)</span>
                 <textarea className={`${inputClass} min-h-20`} placeholder="Child seat, early return, number of passengers, etc." maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} />
               </label>
+              <PaymentMethodSelector />
 
               {formError && <p role="alert" className="rw-pop rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{formError}</p>}
 
@@ -394,6 +424,7 @@ export default function Vehicles() {
           reference={success.reference}
           rows={success.rows}
           total={success.total}
+          payment={success.payment}
           onClose={() => setSuccess(null)}
           onViewBookings={() => navigate("/my-bookings")}
         />

@@ -22,7 +22,7 @@ export default function Reveal({ children, delay = 0, className = "" }) {
           observer.disconnect(); // only animate once
         }
       },
-      { threshold: 0.12 }
+      { threshold: 0.12, rootMargin: "0px 0px -6% 0px" }
     );
     observer.observe(element);
     return () => observer.disconnect();
