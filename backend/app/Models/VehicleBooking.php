@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Vehicle rental records and their customer/vehicle relationships. */
 class VehicleBooking extends Model
@@ -21,4 +22,9 @@ class VehicleBooking extends Model
     public function user() { return $this->belongsTo(User::class); }
 
     public function vehicle() { return $this->belongsTo(Vehicle::class); }
+
+    public function inspections(): HasMany
+    {
+        return $this->hasMany(VehicleBookingInspection::class);
+    }
 }

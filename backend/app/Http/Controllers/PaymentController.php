@@ -56,6 +56,7 @@ class PaymentController extends Controller
 
         $booking = $this->booking($payment);
         abort_unless($this->mayAccess($request, $payment, $booking, $data['access_token'] ?? null), 404);
+        abort_if($booking->status === 'Cancelled', 409, 'This booking was cancelled and its payment transaction is closed.');
 
         $path = $request->file('receipt')->store('payments/receipts', 'local');
         $paymentId = $payment->id;
@@ -65,21 +66,21 @@ class PaymentController extends Controller
                 $locked = BookingPayment::whereKey($paymentId)->lockForUpdate()->firstOrFail();
                 $booking = $this->booking($locked);
                 abort_unless($this->mayAccess($request, $locked, $booking, $data['access_token'] ?? null), 404);
+                abort_if($booking->status === 'Cancelled', 409, 'This booking was cancelled and its payment transaction is closed.');
 
                 if (! in_array($locked->status, ['Unpaid', 'Rejected', 'Verified'], true)) {
                     abort(409, 'This payment is already waiting for verification.');
                 }
 
-                $remaining = round((float) $locked->total_amount - (float) $locked->amount_paid, 2);
-                $due = $locked->status === 'Verified' ? $remaining : (float) $locked->amount_due;
-                if (round((float) $data['amount_paid'], 2) !== round($due, 2)) {
-                    abort(422, 'Please enter the exact amount due for this payment.');
+                $amount = round((float) $data['amount_paid'], 2);
+                if (! in_array($amount, $payments->allowedAmounts($locked), true)) {
+                    abort(422, 'Choose the deposit or full remaining balance amount.');
                 }
 
                 $transactionReference = $payments->newReference();
                 $locked->transaction_reference = $transactionReference;
-                $locked->amount_due = $due;
-                $locked->submitted_amount = $due;
+                $locked->amount_due = $amount;
+                $locked->submitted_amount = $amount;
                 $locked->gcash_reference = trim($data['gcash_reference']);
                 $locked->receipt_path = $path;
                 $locked->payment_date = $data['payment_date'] ?? null;
@@ -94,14 +95,14 @@ class PaymentController extends Controller
                     'booking_payment_id' => $locked->id,
                     'transaction_reference' => $transactionReference,
                     'action' => 'submitted',
-                    'amount' => $due,
+                    'amount' => $amount,
                     'gcash_reference' => $locked->gcash_reference,
                     'receipt_path' => $path,
                     'payment_date' => $locked->payment_date,
                     'actor_type' => 'customer',
                     'actor_id' => Auth::guard('web')->id(),
                 ]);
-                $this->audit('payment_receipt_submitted', $locked, ['amount' => $due]);
+                $this->audit('payment_receipt_submitted', $locked, ['amount' => $amount]);
 
                 return $locked;
             });
@@ -116,8 +117,72 @@ class PaymentController extends Controller
         ]);
     }
 
+    public function reportCashPayment(Request $request, BookingPayment $payment, BookingPaymentService $payments)
+    {
+        $staff = Auth::guard('admin')->user();
+        abort_unless($staff instanceof AdminAccount && $staff->role === 'staff', 403);
+
+        $data = $request->validate([
+            'amount_received' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        $updated = DB::transaction(function () use ($payment, $payments, $staff, $data) {
+            $locked = BookingPayment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            $booking = $this->booking($locked);
+            abort_if($booking->status === 'Cancelled', 409, 'This booking was cancelled and cannot accept a cash payment.');
+            abort_unless(in_array($locked->status, ['Unpaid', 'Rejected', 'Verified'], true), 409, 'This payment is already waiting for Admin reconciliation.');
+
+            $amount = round((float) $data['amount_received'], 2);
+            abort_unless(
+                in_array($amount, $payments->allowedAmounts($locked), true),
+                422,
+                'Enter the deposit or full remaining balance received in store.'
+            );
+
+            $reference = $payments->newReference();
+            $locked->transaction_reference = $reference;
+            $locked->payment_method = 'Cash';
+            $locked->amount_due = $amount;
+            $locked->submitted_amount = $amount;
+            $locked->status = 'Submitted';
+            $locked->rejection_reason = null;
+            $locked->submitted_at = now();
+            $locked->verified_by = null;
+            $locked->verified_at = null;
+            $locked->save();
+
+            BookingPaymentEvent::create([
+                'booking_payment_id' => $locked->id,
+                'transaction_reference' => $reference,
+                'action' => 'cash_reported',
+                'amount' => $amount,
+                'actor_type' => 'staff',
+                'actor_id' => $staff->id,
+            ]);
+
+            if (Schema::hasTable('admin_audit_logs')) {
+                AdminAuditLog::create([
+                    'actor_type' => 'staff',
+                    'actor_id' => $staff->id,
+                    'action' => 'cash_payment_reported',
+                    'entity_type' => $locked->booking_type.'_payment',
+                    'entity_id' => (string) $locked->id,
+                    'details' => ['amount' => $amount, 'transaction_reference' => $reference],
+                ]);
+            }
+
+            return $locked;
+        });
+
+        return response()->json([
+            'message' => 'Cash payment recorded. It will count as paid after Admin reconciliation.',
+            'payment' => $this->paymentData($updated),
+        ]);
+    }
+
     public function adminReceipt(BookingPayment $payment)
     {
+        abort_unless(auth('admin')->user()?->isAdmin(), 403);
         abort_unless($payment->receipt_path && Storage::disk('local')->exists($payment->receipt_path), 404);
 
         $mimeType = Storage::disk('local')->mimeType($payment->receipt_path);
@@ -160,11 +225,17 @@ class PaymentController extends Controller
                 $paid = round((float) $locked->amount_paid + (float) $locked->submitted_amount, 2);
                 $locked->amount_paid = $paid;
                 $locked->amount_due = max(0, round((float) $locked->total_amount - $paid, 2));
+                if ($locked->payment_method === 'Cash' && $locked->amount_due > 0) {
+                    $locked->payment_method = 'GCash';
+                }
                 $locked->status = 'Verified';
                 $locked->verified_by = $admin->id;
                 $locked->verified_at = now();
                 $action = 'verified';
             } else {
+                if ($locked->payment_method === 'Cash') {
+                    $locked->payment_method = 'GCash';
+                }
                 $locked->status = 'Rejected';
                 $locked->rejection_reason = $reason;
                 $action = 'rejected';
@@ -266,9 +337,10 @@ class PaymentController extends Controller
                 'type' => 'Vehicle Rental',
                 'customer_name' => $booking->customer_name,
                 'item' => $booking->vehicle_name,
+                'status' => $booking->status,
                 'image' => $booking->vehicle?->image
                     ? asset(ltrim($booking->vehicle->image, '/'))
-                    : asset('needs/featured-Picsart-AiImageEnhancer.jpg'),
+                    : null,
                 'schedule' => $booking->pickup_date.' – '.$booking->return_date,
                 'duration' => $booking->rental_days.' day(s)',
                 'pickup_location' => $booking->pickup_location,
@@ -282,6 +354,7 @@ class PaymentController extends Controller
             'type' => 'Tour Van',
             'customer_name' => $booking->full_name,
             'item' => $booking->route_name,
+            'status' => $booking->status,
             'image' => null,
             'schedule' => $booking->tour_date,
             'duration' => $booking->guests,

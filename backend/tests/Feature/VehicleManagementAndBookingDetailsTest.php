@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\AdminAccount;
+use App\Models\BookingPayment;
+use App\Models\BookingPaymentEvent;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -23,7 +25,7 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['booking_payment_events', 'booking_payments', 'admin_audit_logs', 'reviews', 'vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
+        foreach (['vehicle_booking_inspections', 'booking_payment_events', 'booking_payments', 'admin_audit_logs', 'reviews', 'vehicle_bookings', 'tour_bookings', 'vehicles', 'admin_accounts', 'users'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -119,6 +121,8 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         $repairSchemaMigration->up();
         $paymentsMigration = require database_path('migrations/2026_11_18_000002_create_manual_booking_payments.php');
         $paymentsMigration->up();
+        $inspectionMigration = require database_path('migrations/2026_11_20_000001_create_vehicle_booking_inspections.php');
+        $inspectionMigration->up();
     }
 
     protected function tearDown(): void
@@ -310,6 +314,25 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->assertJsonPath('booking.total_price', 'Php 2,000.00');
     }
 
+    public function test_vehicle_payment_leaves_vehicle_photo_fallback_to_the_frontend_catalog(): void
+    {
+        $customer = $this->customer();
+        $response = $this->actingAs($customer, 'web')
+            ->postJson('/api/vehicle-bookings', $this->rentalPayload(Vehicle::create([
+                'name' => 'Kawasaki Ninja 400',
+                'type' => 'Bike',
+                'category' => 'Featured',
+                'price_per_day' => 'Php 1,700.00',
+                'status' => 'Available',
+            ])))
+            ->assertCreated();
+
+        $this->getJson('/api/payments/'.$response->json('payment.id'))
+            ->assertOk()
+            ->assertJsonPath('booking.item', 'Kawasaki Ninja 400')
+            ->assertJsonPath('booking.image', null);
+    }
+
     public function test_rental_booking_requires_contact_license_and_pickup_details(): void
     {
         $vehicle = $this->car();
@@ -348,14 +371,207 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         Storage::disk('local')->assertExists($booking->payment_proof_path);
         $this->assertSame('Submitted', $booking->payment_status);
         $this->assertDatabaseHas('admin_audit_logs', ['action' => 'payment_proof_submitted']);
+        $this->patchJson('/api/vehicle-bookings/'.$booking->id.'/cancel')->assertUnprocessable();
 
+        $staff = AdminAccount::create([
+            'name' => 'Staff',
+            'email' => 'receipt-staff@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+        ]);
+        $this->actingAs($staff, 'admin')
+            ->get('/api/admin/bookings/vehicle/'.$booking->id.'/payment-proof')
+            ->assertForbidden();
         $this->getJson('/api/admin/bookings/vehicle/'.$booking->id.'/license')->assertForbidden();
         $this->actingAs($this->superAdmin(), 'admin')
             ->patchJson('/api/admin/bookings/vehicle/'.$booking->id.'/payment-status', ['status' => 'Verified'])
             ->assertOk();
         $this->assertSame('Verified', $booking->fresh()->payment_status);
         $this->get('/api/admin/bookings/vehicle/'.$booking->id.'/license')
+            ->assertOk()
+            ->assertHeader('content-type', 'image/png')
+            ->assertHeader('content-disposition', 'inline');
+        $this->get('/api/admin/bookings/vehicle/'.$booking->id.'/payment-proof')
             ->assertOk();
+    }
+
+    public function test_cancelling_unpaid_vehicle_booking_closes_payment_and_blocks_later_receipt_submission(): void
+    {
+        Storage::fake('local');
+        $customer = $this->customer();
+        $this->actingAs($customer, 'web');
+        $response = $this->postJson('/api/vehicle-bookings', $this->rentalPayload($this->car()))->assertCreated();
+        $bookingId = $response->json('booking.id');
+        $paymentId = $response->json('payment.id');
+
+        $this->patchJson('/api/vehicle-bookings/'.$bookingId.'/cancel')
+            ->assertOk()
+            ->assertJsonPath('message', 'Booking and unpaid payment transaction cancelled.');
+
+        $this->assertDatabaseHas('vehicle_bookings', [
+            'id' => $bookingId,
+            'status' => 'Cancelled',
+            'payment_status' => 'Cancelled',
+        ]);
+        $this->assertDatabaseHas('booking_payments', ['id' => $paymentId, 'status' => 'Cancelled']);
+        $this->assertDatabaseHas('booking_payment_events', [
+            'booking_payment_id' => $paymentId,
+            'action' => 'cancelled',
+            'actor_type' => 'customer',
+            'actor_id' => $customer->id,
+        ]);
+        $this->getJson('/api/payments/'.$paymentId)
+            ->assertOk()
+            ->assertJsonPath('booking.status', 'Cancelled')
+            ->assertJsonPath('payment.status', 'Cancelled');
+        $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'gcash_reference' => 'GCASH12345',
+            'amount_paid' => $response->json('payment.deposit_amount'),
+            'receipt' => $this->fakePhoto('late-receipt.png'),
+        ], ['Accept' => 'application/json'])->assertStatus(409);
+    }
+
+    public function test_customer_cannot_cancel_while_deposit_is_paid_or_receipt_is_pending(): void
+    {
+        $customer = $this->customer();
+        $this->actingAs($customer, 'web');
+        $response = $this->postJson('/api/vehicle-bookings', $this->rentalPayload($this->car()))->assertCreated();
+        $bookingId = $response->json('booking.id');
+        $payment = BookingPayment::findOrFail($response->json('payment.id'));
+        $deposit = (float) $payment->deposit_amount;
+
+        $payment->status = 'Submitted';
+        $payment->submitted_amount = $deposit;
+        $payment->save();
+        $this->patchJson('/api/vehicle-bookings/'.$bookingId.'/cancel')->assertUnprocessable();
+
+        $payment->status = 'Verified';
+        $payment->amount_paid = $deposit;
+        $payment->amount_due = (float) $payment->total_amount - $deposit;
+        $payment->save();
+        $this->patchJson('/api/vehicle-bookings/'.$bookingId.'/cancel')->assertUnprocessable();
+
+        $this->assertDatabaseHas('vehicle_bookings', ['id' => $bookingId, 'status' => 'Pending']);
+        $this->assertDatabaseHas('booking_payments', ['id' => $payment->id, 'status' => 'Verified']);
+    }
+
+    public function test_staff_records_vehicle_handover_and_return_and_license_access_is_audited(): void
+    {
+        Storage::fake('local');
+        $customer = $this->customer();
+        $vehicle = $this->car();
+        $licensePath = 'bookings/licenses/inspection-test.png';
+        Storage::disk('local')->put($licensePath, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='));
+        $today = today()->toDateString();
+        $booking = VehicleBooking::create([
+            'user_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'customer_name' => $customer->name,
+            'vehicle_name' => $vehicle->name,
+            'vehicle_price' => $vehicle->price_per_day,
+            'pickup_date' => $today,
+            'return_date' => $today,
+            'rental_days' => 1,
+            'total_price' => 'Php 1,000.00',
+            'status' => 'Confirmed',
+            'license_image_path' => $licensePath,
+        ]);
+        $staff = AdminAccount::create([
+            'name' => 'Store Staff',
+            'email' => 'store-staff@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+        ]);
+
+        $this->actingAs($staff, 'admin')
+            ->get('/api/admin/bookings/vehicle/'.$booking->id.'/license')
+            ->assertOk()
+            ->assertHeader('content-disposition', 'inline');
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_type' => 'staff',
+            'action' => 'license_id_viewed',
+            'entity_id' => (string) $booking->id,
+        ]);
+        $this->patchJson('/api/admin/vehicle-bookings/'.$booking->id.'/status', ['status' => 'Completed'])
+            ->assertUnprocessable();
+
+        $this->postJson('/api/admin/vehicle-bookings/'.$booking->id.'/inspection', [
+            'stage' => 'pickup',
+            'odometer_km' => 1200,
+            'fuel_level' => 'Full',
+            'keys_confirmed' => true,
+            'customer_acknowledged' => true,
+        ])->assertOk()->assertJsonPath('inspection.stage', 'pickup');
+
+        $this->postJson('/api/admin/vehicle-bookings/'.$booking->id.'/inspection', [
+            'stage' => 'return',
+            'odometer_km' => 1100,
+            'fuel_level' => '1/2',
+            'keys_confirmed' => true,
+            'customer_acknowledged' => true,
+        ])->assertUnprocessable();
+
+        $this->postJson('/api/admin/vehicle-bookings/'.$booking->id.'/inspection', [
+            'stage' => 'return',
+            'odometer_km' => 1250,
+            'fuel_level' => '3/4',
+            'condition_notes' => 'Returned in good condition.',
+            'keys_confirmed' => true,
+            'customer_acknowledged' => true,
+        ])->assertOk()->assertJsonPath('booking_status', 'Completed');
+
+        $this->assertDatabaseHas('vehicle_booking_inspections', [
+            'vehicle_booking_id' => $booking->id,
+            'stage' => 'return',
+            'odometer_km' => 1250,
+            'recorded_by' => $staff->id,
+        ]);
+        $this->assertSame('Completed', $booking->fresh()->status);
+    }
+
+    public function test_staff_cash_report_remains_unpaid_until_admin_reconciles_it(): void
+    {
+        $customer = $this->customer();
+        $response = $this->actingAs($customer, 'web')
+            ->postJson('/api/vehicle-bookings', $this->rentalPayload($this->car()))
+            ->assertCreated();
+        $paymentId = $response->json('payment.id');
+        $deposit = (float) $response->json('payment.deposit_amount');
+        $staff = AdminAccount::create([
+            'name' => 'Cashier',
+            'email' => 'cashier@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+        ]);
+
+        $this->actingAs($staff, 'admin')
+            ->postJson('/api/admin/payments/'.$paymentId.'/cash-report', ['amount_received' => $deposit - 1])
+            ->assertUnprocessable();
+        $this->postJson('/api/admin/payments/'.$paymentId.'/cash-report', ['amount_received' => $deposit])
+            ->assertOk()
+            ->assertJsonPath('payment.status', 'Submitted')
+            ->assertJsonPath('payment.payment_method', 'Cash');
+
+        $this->patchJson('/api/admin/payments/'.$paymentId.'/verify')->assertForbidden();
+
+        $admin = $this->superAdmin();
+        $verified = $this->actingAs($admin, 'admin')
+            ->patchJson('/api/admin/payments/'.$paymentId.'/verify')
+            ->assertOk()
+            ->assertJsonPath('payment.status', 'Verified')
+            ->assertJsonPath('payment.payment_method', 'GCash');
+        $this->assertEquals($deposit, (float) $verified->json('payment.amount_paid'));
+
+        $this->assertDatabaseHas('booking_payment_events', [
+            'booking_payment_id' => $paymentId,
+            'action' => 'cash_reported',
+            'actor_type' => 'staff',
+            'actor_id' => $staff->id,
+        ]);
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_type' => 'staff',
+            'action' => 'cash_payment_reported',
+        ]);
     }
 
     public function test_customer_cannot_delete_accounts_but_admin_can(): void
@@ -487,22 +703,25 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         $this->assertSame('staff', $unknown->fresh()->role);
     }
 
-    public function test_guest_tour_can_submit_and_receive_manual_payment_receipt(): void
+    public function test_tour_booking_requires_an_account_and_customer_can_submit_payment_receipt(): void
     {
         Storage::fake('local');
         $this->tourVan();
 
-        $bookingResponse = $this->postJson('/api/tour-bookings', $this->tourPayload())->assertCreated();
+        $this->postJson('/api/tour-bookings', $this->tourPayload())->assertUnauthorized();
+
+        $customer = $this->customer();
+        $bookingResponse = $this->actingAs($customer, 'web')
+            ->postJson('/api/tour-bookings', $this->tourPayload())
+            ->assertCreated();
         $paymentId = $bookingResponse->json('payment.id');
-        $token = $bookingResponse->json('payment.access_token');
-        $this->assertIsString($token);
+        $this->assertNull($bookingResponse->json('payment.access_token'));
+        $this->assertEquals($customer->id, $bookingResponse->json('booking.user_id'));
         $this->assertEquals(3100, (float) $bookingResponse->json('payment.deposit_amount'));
 
-        $this->getJson("/api/payments/{$paymentId}?access_token={$token}")->assertOk();
-        $this->getJson("/api/payments/{$paymentId}?access_token=".str_repeat('x', 64))->assertNotFound();
+        $this->getJson("/api/payments/{$paymentId}")->assertOk();
 
         $this->post('/api/payments/'.$paymentId.'/receipt', [
-            'access_token' => $token,
             'gcash_reference' => 'GCASH12345',
             'amount_paid' => '3100.00',
             'receipt' => $this->fakePhoto('receipt.png'),
@@ -511,6 +730,16 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
 
         $payment = \App\Models\BookingPayment::findOrFail($paymentId);
         Storage::disk('local')->assertExists($payment->receipt_path);
+        $staff = AdminAccount::create([
+            'name' => 'Receipt Staff',
+            'email' => 'payment-receipt-staff@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+        ]);
+        $this->actingAs($staff, 'admin')
+            ->get('/api/admin/payments/'.$paymentId.'/receipt')
+            ->assertForbidden();
+
         $this->actingAs($this->superAdmin(), 'admin')
             ->get('/api/admin/payments/'.$paymentId.'/receipt')
             ->assertOk()
@@ -521,13 +750,87 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->patchJson('/api/admin/payments/'.$paymentId.'/verify')
             ->assertOk()
             ->assertJsonPath('payment.status', 'Verified');
+        \Illuminate\Support\Facades\Auth::guard('admin')->logout();
+
+        $payment = \App\Models\BookingPayment::findOrFail($paymentId);
+        $remaining = (float) $payment->amount_due;
+        $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'gcash_reference' => 'GCASH67890',
+            'amount_paid' => $payment->total_amount,
+            'receipt' => $this->fakePhoto('full-amount-receipt.png'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable();
+        $remainingResponse = $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'gcash_reference' => 'GCASH67890',
+            'amount_paid' => $remaining,
+            'receipt' => $this->fakePhoto('remaining-balance-receipt.png'),
+        ], ['Accept' => 'application/json'])->assertOk();
+        $this->assertEquals($remaining, (float) $remainingResponse->json('payment.amount_due'));
+    }
+
+    public function test_customer_can_submit_full_booking_total_instead_of_deposit(): void
+    {
+        Storage::fake('local');
+        $customer = $this->customer();
+        $bookingResponse = $this->actingAs($customer, 'web')
+            ->postJson('/api/vehicle-bookings', $this->rentalPayload($this->car()))
+            ->assertCreated();
+        $paymentId = $bookingResponse->json('payment.id');
+        $payment = \App\Models\BookingPayment::findOrFail($paymentId);
+        $total = (float) $payment->total_amount;
+
+        $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'gcash_reference' => 'GCASHFULL1',
+            'amount_paid' => $total - 1,
+            'receipt' => $this->fakePhoto('invalid-partial-receipt.png'),
+        ], ['Accept' => 'application/json'])->assertUnprocessable();
+        $submitted = $this->post('/api/payments/'.$paymentId.'/receipt', [
+            'gcash_reference' => 'GCASHFULL1',
+            'amount_paid' => $total,
+            'receipt' => $this->fakePhoto('full-payment-receipt.png'),
+        ], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('payment.status', 'Submitted');
+        $this->assertEquals($total, (float) $submitted->json('payment.amount_due'));
+        $this->getJson('/api/me')
+            ->assertOk()
+            ->assertJsonPath('user.id', $customer->id);
+
+        $verified = $this->actingAs($this->superAdmin(), 'admin')
+            ->patchJson('/api/admin/payments/'.$paymentId.'/verify')
+            ->assertOk();
+        $this->assertEquals($total, (float) $verified->json('payment.amount_paid'));
+        $this->assertEquals(0, (float) $verified->json('payment.remaining_balance'));
+    }
+
+    public function test_staff_can_report_full_booking_total_as_cash_payment(): void
+    {
+        $customer = $this->customer();
+        $bookingResponse = $this->actingAs($customer, 'web')
+            ->postJson('/api/vehicle-bookings', $this->rentalPayload($this->car()))
+            ->assertCreated();
+        $paymentId = $bookingResponse->json('payment.id');
+        $payment = \App\Models\BookingPayment::findOrFail($paymentId);
+        $staff = AdminAccount::create([
+            'name' => 'Cashier',
+            'email' => 'full-payment-cashier@example.test',
+            'password' => 'password',
+            'role' => 'staff',
+        ]);
+
+        $reported = $this->actingAs($staff, 'admin')
+            ->postJson('/api/admin/payments/'.$paymentId.'/cash-report', [
+                'amount_received' => $payment->total_amount,
+            ])
+            ->assertOk()
+            ->assertJsonPath('payment.status', 'Submitted');
+        $this->assertEquals((float) $payment->total_amount, (float) $reported->json('payment.amount_due'));
     }
 
     public function test_tour_booking_saves_pickup_and_emergency_details(): void
     {
         $this->tourVan();
 
-        $this->postJson('/api/tour-bookings', $this->tourPayload())
+        $this->actingAs($this->customer(), 'web')
+            ->postJson('/api/tour-bookings', $this->tourPayload())
             ->assertCreated()
             ->assertJsonPath('booking.pickup_location', 'Hotel in Legazpi')
             ->assertJsonPath('booking.pickup_time', '07:00')
@@ -538,22 +841,24 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
     public function test_tour_booking_requires_pickup_details_but_emergency_contact_is_optional(): void
     {
         $this->tourVan();
+        $customer = $this->customer();
 
         $payload = $this->tourPayload();
         unset($payload['pickup_location'], $payload['pickup_time']);
-        $this->postJson('/api/tour-bookings', $payload)->assertUnprocessable()->assertJsonValidationErrors(['pickup_location', 'pickup_time']);
+        $this->actingAs($customer, 'web')->postJson('/api/tour-bookings', $payload)->assertUnprocessable()->assertJsonValidationErrors(['pickup_location', 'pickup_time']);
 
         $optional = $this->tourPayload();
         unset($optional['emergency_contact'], $optional['emergency_phone']);
-        $this->postJson('/api/tour-bookings', $optional)->assertCreated();
+        $this->actingAs($customer, 'web')->postJson('/api/tour-bookings', $optional)->assertCreated();
     }
 
     public function test_emergency_contact_name_needs_a_number(): void
     {
         $this->tourVan();
+        $customer = $this->customer();
 
         $payload = $this->tourPayload();
         unset($payload['emergency_phone']);
-        $this->postJson('/api/tour-bookings', $payload)->assertUnprocessable()->assertJsonValidationErrors(['emergency_phone']);
+        $this->actingAs($customer, 'web')->postJson('/api/tour-bookings', $payload)->assertUnprocessable()->assertJsonValidationErrors(['emergency_phone']);
     }
 }

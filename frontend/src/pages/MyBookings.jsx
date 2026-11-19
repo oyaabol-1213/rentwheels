@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
+import { useAutoDismiss } from "../hooks.js";
 
 const statusClass = {
   Pending: "bg-amber-100 text-amber-800 ring-amber-200",
@@ -24,9 +25,23 @@ function Detail({ label, value }) {
   return <div><span className="block text-xs uppercase tracking-[0.2em] text-slate-400">{label}</span>{value}</div>;
 }
 
-function PaymentDetails({ payment }) {
+function paymentPreventsCancellation(payment, legacyPaymentStatus) {
+  return Boolean(payment && (
+    Number(payment.amount_paid) > 0
+    || ["Submitted", "Verified"].includes(payment.status)
+  )) || ["Submitted", "Verified"].includes(legacyPaymentStatus);
+}
+
+function PaymentDetails({ payment, bookingStatus, bookingsFresh }) {
   if (!payment) return null;
-  const canPay = payment.remaining_balance > 0 && payment.status !== "Submitted";
+  const bookingCancelled = ["cancelled", "canceled"].includes(String(bookingStatus).trim().toLowerCase());
+  const transactionCancelled = ["cancelled", "canceled"].includes(String(payment.status).trim().toLowerCase());
+  const paymentStatus = String(payment.status).trim().toLowerCase();
+  const canPay = bookingsFresh
+    && !bookingCancelled
+    && !transactionCancelled
+    && payment.remaining_balance > 0
+    && ["unpaid", "rejected", "verified"].includes(paymentStatus);
 
   return (
     <div className="mt-4 rounded-2xl border border-orange-100 bg-orange-50/70 p-4 text-sm">
@@ -35,10 +50,12 @@ function PaymentDetails({ payment }) {
           <p className="font-semibold text-slate-900">Payment · {payment.booking_reference}</p>
           <p className="mt-1 text-xs text-slate-600">Transaction {payment.transaction_reference} · {payment.status}</p>
         </div>
-        {canPay && <Link to={`/payment/gcash/${payment.id}`} className="rounded-full bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700">{payment.status === "Verified" ? "Pay remaining balance" : payment.status === "Rejected" ? "Resubmit receipt" : "Pay deposit"}</Link>}
+        {canPay && <Link to={`/payment/gcash/${payment.id}`} className="rounded-full bg-orange-600 px-4 py-2 text-xs font-semibold text-white hover:bg-orange-700">{payment.status === "Verified" || Number(payment.amount_paid) > 0 ? "Pay remaining balance" : payment.status === "Rejected" ? "Resubmit payment" : "Pay deposit or full"}</Link>}
       </div>
       <p className="mt-2 text-xs text-slate-600">Paid PHP {payment.amount_paid.toFixed(2)} · Balance PHP {payment.remaining_balance.toFixed(2)}</p>
-      {payment.status === "Submitted" && <p className="mt-2 text-xs text-sky-800">Receipt submitted and waiting for administrator verification.</p>}
+      {bookingCancelled && <p className="mt-2 text-xs text-rose-800">This booking is cancelled. No further payment can be submitted; contact RentWheels about any payment already reported.</p>}
+      {!bookingCancelled && transactionCancelled && <p className="mt-2 text-xs text-rose-800">This unpaid payment transaction was closed when the booking was cancelled.</p>}
+      {payment.status === "Submitted" && <p className="mt-2 text-xs text-sky-800">{payment.payment_method === "Cash" ? "Cash reported in store; waiting for Admin reconciliation. Do not collect this amount again." : "Receipt submitted and waiting for administrator verification."}</p>}
       {payment.rejection_reason && <p className="mt-2 text-xs text-rose-800">Receipt rejected: {payment.rejection_reason}</p>}
     </div>
   );
@@ -58,23 +75,32 @@ export default function MyBookings() {
   const { user, loading, logout } = useAuth();
   const [bookings, setBookings] = useState({ vehicle_bookings: [], tour_bookings: [] });
   const [loadingBookings, setLoadingBookings] = useState(true);
+  const [bookingsFresh, setBookingsFresh] = useState(false);
   const [updating, setUpdating] = useState(null);
   const [notice, setNotice] = useState(null);
+  useAutoDismiss(notice, setNotice);
+  const lastRefreshAt = useRef(0);
+  const bookingRequestId = useRef(0);
 
-  const loadBookings = async () => {
+  const loadBookings = useCallback(async () => {
+    const requestId = ++bookingRequestId.current;
     try {
       const { data } = await api.get("/my-bookings");
+      if (requestId !== bookingRequestId.current) return;
       setBookings(data);
+      setBookingsFresh(true);
     } catch (err) {
+      if (requestId !== bookingRequestId.current) return;
+      setBookingsFresh(false);
       if (err.response?.status === 401) {
         navigate("/", { replace: true });
         return;
       }
       setNotice({ type: "error", text: errorMessage(err, "Unable to load your bookings.") });
     } finally {
-      setLoadingBookings(false);
+      if (requestId === bookingRequestId.current) setLoadingBookings(false);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -88,7 +114,24 @@ export default function MyBookings() {
     } else if (user) {
       loadBookings();
     }
-  }, [loading, user, navigate]);
+  }, [loading, user, navigate, loadBookings]);
+
+  useEffect(() => {
+    if (!user || user.account_type === "admin") return undefined;
+
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastRefreshAt.current < 1000) return;
+      lastRefreshAt.current = Date.now();
+      void loadBookings();
+    };
+
+    window.addEventListener("focus", refreshOnReturn);
+    window.addEventListener("pageshow", refreshOnReturn);
+    return () => {
+      window.removeEventListener("focus", refreshOnReturn);
+      window.removeEventListener("pageshow", refreshOnReturn);
+    };
+  }, [user, loadBookings]);
 
   const cancelBooking = async (type, id) => {
     if (!window.confirm("Cancel this booking?")) return;
@@ -96,6 +139,18 @@ export default function MyBookings() {
     setNotice(null);
     try {
       await api.patch(`/${type}-bookings/${id}/cancel`);
+      const key = `${type}_bookings`;
+      setBookings((current) => ({
+        ...current,
+        [key]: current[key].map((booking) => booking.id === id
+          ? {
+            ...booking,
+            status: "Cancelled",
+            payment_status: "Cancelled",
+            payment: booking.payment ? { ...booking.payment, status: "Cancelled" } : null,
+          }
+          : booking),
+      }));
       await loadBookings();
     } catch (err) {
       setNotice({ type: "error", text: errorMessage(err, "Unable to cancel this booking.") });
@@ -186,9 +241,10 @@ export default function MyBookings() {
                         <div className="md:col-span-4"><Detail label="Special requests" value={booking.notes} /></div>
                       </div>
                       {booking.add_ons?.length > 0 && <p className="mt-3 text-sm text-slate-600">Add-ons: {booking.add_ons.map((addon) => `${addon.label} × ${addon.quantity}`).join(", ")} <span className="font-semibold">({booking.addon_total})</span></p>}
-                      <PaymentDetails payment={booking.payment} />
+                      <PaymentDetails payment={booking.payment} bookingStatus={booking.status} bookingsFresh={bookingsFresh} />
 
-                      {booking.status === "Pending" && (
+                      {booking.status === "Pending" && paymentPreventsCancellation(booking.payment, booking.payment_status) && <p className="mt-4 text-right text-xs text-amber-800">Cancellation is unavailable while a payment is being verified or after a deposit has been paid. Contact RentWheels for assistance.</p>}
+                      {booking.status === "Pending" && !paymentPreventsCancellation(booking.payment, booking.payment_status) && (
                         <div className="mt-4 flex justify-end">
                           <button
                             type="button"
@@ -244,9 +300,10 @@ export default function MyBookings() {
                         <div className="md:col-span-4"><Detail label="Special requests" value={booking.notes} /></div>
                       </div>
                       {booking.add_ons?.length > 0 && <p className="mt-3 text-sm text-slate-600">Add-ons: {booking.add_ons.map((addon) => `${addon.label} × ${addon.quantity}`).join(", ")} <span className="font-semibold">({booking.addon_total})</span></p>}
-                      <PaymentDetails payment={booking.payment} />
+                      <PaymentDetails payment={booking.payment} bookingStatus={booking.status} bookingsFresh={bookingsFresh} />
 
-                      {booking.status === "Pending" && (
+                      {booking.status === "Pending" && paymentPreventsCancellation(booking.payment, booking.payment_status) && <p className="mt-4 text-right text-xs text-amber-800">Cancellation is unavailable while a payment is being verified or after a deposit has been paid. Contact RentWheels for assistance.</p>}
+                      {booking.status === "Pending" && !paymentPreventsCancellation(booking.payment, booking.payment_status) && (
                         <div className="mt-4 flex justify-end">
                           <button
                             type="button"

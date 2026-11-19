@@ -10,7 +10,7 @@ import PaymentMethodSelector from "../components/PaymentMethodSelector.jsx";
 import { ROUTE_OPTIONS, TOUR_ROUTES } from "../data/tourRoutes.js";
 import { formatDisplayDate, formatPeso, priceNumber, todayISO } from "../utils/money.js";
 import { cleanPhone, formatTime, isValidPhone } from "../utils/validators.js";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 
 const EMPTY_FORM = {
   full_name: "",
@@ -80,7 +80,7 @@ function futureISO() {
 // Tour Van route browser, pricing/add-ons, and customer reservation form.
 export default function TourVan() {
   useDocumentTitle("Bicol Tourist Van | RentWheels");
-  const { user, isAdmin } = useAuth();
+  const { user, loading: authLoading, isLoggedIn, isAdmin, openLogin } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedRoute = searchParams.get("route");
@@ -91,10 +91,12 @@ export default function TourVan() {
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
   const [notice, setNotice] = useState(null);
+  useAutoDismiss(notice, setNotice);
   const [pickupIncluded, setPickupIncluded] = useState(false);
   const [extraStops, setExtraStops] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  useAutoDismiss(confirmError, setConfirmError, "");
   const [success, setSuccess] = useState(null);
 
   useEffect(() => {
@@ -145,6 +147,7 @@ export default function TourVan() {
   const addonTotal = (pickupIncluded ? ADDON_PICKUP_PRICE : 0) + extraStops * ADDON_STOP_PRICE;
   const total = basePrice + addonTotal;
   const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none focus:border-orange-500 focus:ring-4 focus:ring-orange-100";
+  const bookingLocked = authLoading || !isLoggedIn;
 
   const bookedDatesSet = useMemo(() => new Set(bookedDates.map((date) => date.slice(0, 10))), [bookedDates]);
 
@@ -156,6 +159,11 @@ export default function TourVan() {
   function submit(event) {
     event.preventDefault();
     setNotice(null);
+    if (!isLoggedIn) {
+      setNotice({ type: "error", text: "Log in or create a customer account before booking a tour van." });
+      openLogin();
+      return;
+    }
     if (isAdmin) {
       setNotice({ type: "error", text: "Admin and Staff accounts cannot make customer bookings." });
       return;
@@ -233,6 +241,12 @@ export default function TourVan() {
       const availability = await api.get("/tour-bookings/availability", { params: { from: todayISO(), to: futureISO() } });
       setBookedDates(availability.data.booked_dates);
     } catch (err) {
+      if (err?.response?.status === 401) {
+        setConfirming(false);
+        setNotice({ type: "error", text: "Your session has expired. Log in to continue with this booking." });
+        openLogin();
+        return;
+      }
       setConfirmError(errorMessage(err));
     } finally {
       setSaving(false);
@@ -270,17 +284,48 @@ export default function TourVan() {
             </div>
 
           <section id="booking" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-5 shadow-xl sm:p-7">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-600">Tour van reservation</p>
-                <h2 className="mt-1 text-2xl font-bold text-slate-950">Plan your tour</h2>
-                <p className="mt-1 text-sm text-slate-500">Starting at {vanPrice} per day</p>
+            {bookingLocked && (
+              <div
+                role={authLoading ? "status" : "alert"}
+                className={`mb-5 flex flex-col gap-3 rounded-2xl border px-4 py-4 sm:flex-row sm:items-center sm:justify-between ${
+                  authLoading ? "border-slate-200 bg-slate-50" : "border-orange-200 bg-orange-50"
+                }`}
+              >
+                <div>
+                  <p className={`font-bold ${authLoading ? "text-slate-800" : "text-orange-900"}`}>
+                    {authLoading ? "Checking your account…" : "Log in first to book a Tour Van"}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {authLoading ? "Please wait a moment." : "Sign in or create a customer account to send a booking request."}
+                  </p>
+                </div>
+                {!authLoading && (
+                  <button
+                    type="button"
+                    onClick={openLogin}
+                    className="rw-btn shrink-0 rounded-full bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-orange-700"
+                  >
+                    Log in or sign up
+                  </button>
+                )}
               </div>
-              <img src="/needs/Hyundai Palisade-Picsart-AiImageEnhancer.jpg" alt="RentWheels tour vehicle" className="h-16 w-20 rounded-xl object-cover sm:h-20 sm:w-28" loading="lazy" decoding="async" />
-            </div>
+            )}
 
+            <div
+              aria-hidden={bookingLocked}
+              inert={bookingLocked ? "" : undefined}
+              className={bookingLocked ? "pointer-events-none select-none blur-[3px] opacity-50 transition-all duration-200" : "transition-all duration-200"}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.22em] text-orange-600">Tour van reservation</p>
+                  <h2 className="mt-1 text-2xl font-bold text-slate-950">Plan your tour</h2>
+                  <p className="mt-1 text-sm text-slate-500">Starting at {vanPrice} per day</p>
+                </div>
+                <img src="/needs/Hyundai Palisade-Picsart-AiImageEnhancer.jpg" alt="RentWheels tour vehicle" className="h-16 w-20 rounded-xl object-cover sm:h-20 sm:w-28" loading="lazy" decoding="async" />
+              </div>
 
-            <form onSubmit={submit} className="mt-5 space-y-4">
+              <form onSubmit={submit} className="mt-5 space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm font-medium text-slate-700">Full name
                   <input className={`mt-1.5 ${inputClass}`} type="text" placeholder="Your name" required value={form.full_name} onChange={setField("full_name")} />
@@ -365,11 +410,20 @@ export default function TourVan() {
                 <span className="text-sm font-semibold text-slate-700">Estimated total for {form.route_name}</span>
                 <strong className="text-lg text-slate-950">{formatPeso(total)}</strong>
               </div>
-              <button className="rw-btn w-full rounded-full bg-orange-600 px-5 py-3.5 font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none" type="submit" disabled={saving || availabilityLoading || !!availabilityError || !form.tour_date || bookedDatesSet.has(form.tour_date)}>
-                Review &amp; send booking request
+              <button
+                className="rw-btn w-full rounded-full bg-orange-600 px-5 py-3.5 font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+                type={isLoggedIn ? "submit" : "button"}
+                onClick={!isLoggedIn ? () => {
+                  setNotice({ type: "error", text: "Log in or create a customer account before booking a tour van." });
+                  openLogin();
+                } : undefined}
+                disabled={saving || (isLoggedIn && (availabilityLoading || !!availabilityError || !form.tour_date || bookedDatesSet.has(form.tour_date)))}
+              >
+                {isLoggedIn ? "Review & send booking request" : "Log in to book a tour van"}
               </button>
-              <p className="text-center text-xs text-slate-500">A booking request is pending until the team confirms it.</p>
-            </form>
+              <p className="text-center text-xs text-slate-500">{isLoggedIn ? "A booking request is pending until the team confirms it." : "A customer account is required to send a booking request."}</p>
+              </form>
+            </div>
           </section>
           </div>
         </section>

@@ -6,3 +6,11 @@ export function useDocumentTitle(title) {
     document.title = title;
   }, [title]);
 }
+
+export function useAutoDismiss(value, clear, delay = 10_000) {
+  useEffect(() => {
+    if (value === null || value === undefined || value === "") return undefined;
+    const timer = window.setTimeout(() => clear(), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, clear, delay]);
+}

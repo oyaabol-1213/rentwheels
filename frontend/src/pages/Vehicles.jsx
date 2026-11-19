@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
+import { useAutoDismiss } from "../hooks.js";
 import AvailabilityCalendar, { rangeHasBookedDate } from "../components/AvailabilityCalendar.jsx";
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
@@ -50,8 +51,10 @@ export default function Vehicles() {
   const [pickupLocation, setPickupLocation] = useState("");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState("");
+  useAutoDismiss(formError, setFormError, "");
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  useAutoDismiss(confirmError, setConfirmError, "");
   const [success, setSuccess] = useState(null);
   const [pickup, setPickup] = useState("");
   const [ret, setRet] = useState("");
@@ -61,6 +64,7 @@ export default function Vehicles() {
   const [availabilityError, setAvailabilityError] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
+  useAutoDismiss(notice, setNotice);
 
   useEffect(() => {
     api.get("/vehicles")

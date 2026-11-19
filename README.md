@@ -44,19 +44,22 @@ Developed as a final project for **Systems Analysis and Design (BSIT)**.
 - **Request a vehicle rental** with pick-up and return dates, contact details, driver’s license information and ID photo, pick-up time and location, and optional notes.
 - **Plan a Bicol tour van trip** by choosing a route, date, and guest count. Tour requests can also include pick-up details, emergency contact information, notes, and optional add-ons such as pick-up service or extra stops.
 - **Browse the Bicol Route Board** on its own page and use the route details to plan a tour.
-- **Pay the 50% deposit manually by GCash QR** after a booking request, then upload the receipt for administrator verification.
+- **Choose to pay the configured deposit or the full booking total by GCash QR** after a booking request, then upload the receipt for administrator verification. After a deposit is verified, pay the remaining balance.
 - **Review a booking request** before submitting it and see the estimated total.
 - **View booking history and status** for vehicle rentals and tours.
-- **Cancel pending bookings** from the customer account.
+- **Cancel pending bookings before any deposit has been paid or submitted.** Cancelling closes the unpaid payment transaction; the payment link cannot be used afterward. Once a receipt is submitted or a deposit is verified, contact RentWheels to request cancellation.
 - **Manage profile details**, including username, phone number, profile photo, and password.
 - **Use dark mode** and show or hide passwords; password fields block clipboard and drag/drop actions.
 - **Read and submit reviews** with a rating from 1 to 5 stars. Approved reviews show a masked username.
-- **Book a tour as a guest**; a customer account is needed to book a vehicle rental, manage bookings, or submit a review.
+- **Book a tour van after signing in or creating a customer account.** An account is also required to book a vehicle rental, manage bookings, or submit a review.
 
 ## Admin and Staff features
 
-- **Navigate the dashboard, booking, and report/transaction pages** from the sidebar; management tables are paginated.
-- **Review booking details** and update vehicle or tour booking statuses: Pending, Confirmed, Cancelled, or Completed.
+- **Navigate the dashboard, booking, store operations, and report/transaction pages** from the sidebar; management tables are paginated.
+- **Review bookings** and update vehicle or tour booking statuses. Staff must use the return checklist to complete a vehicle booking.
+- **Prepare the daily pickup and return schedule** and record odometer, fuel level, vehicle condition, keys, and customer acknowledgment.
+- **View a confirmed renter’s license ID on or after the scheduled pickup date** for the handover.
+- **Record in-person cash** for the configured deposit or full booking total; after a deposit is verified, only the remaining balance can be recorded. Cash remains pending until an Admin reconciles it.
 - **Export transaction reports as CSV** and review payment status and evidence.
 
 ## Admin-only features
@@ -70,8 +73,9 @@ Admins have the features above, plus the ability to:
 - **Add vehicles** with details, rates, categories, status, and an optional photo.
 - **Set vehicle availability** to Available, Limited, or Unavailable.
 - **Remove vehicles** from the fleet.
+- **Reconcile reported cash payments** by verifying or rejecting them.
 
-Staff can review bookings and update booking statuses. They cannot manage accounts, vehicles, reviews, or payments.
+Staff cannot manage accounts, vehicles, or reviews, and cannot verify/reject payments. Customer accounts cannot access staff cash-reporting or license-ID functions.
 
 ## Booking statuses
 
@@ -208,7 +212,7 @@ Ask your group for the password. Customers create their own accounts from the **
 
 - The supplied QR image is served from `frontend/public/needs/gcash-qr.jpg`.
 - Configure `BOOKING_DEPOSIT_PERCENT`, `GCASH_RECIPIENT_NAME`, and `GCASH_QR_IMAGE` in `backend\.env` (defaults are 50%, the masked recipient label, and the supplied QR path).
-- Customers scan the QR in GCash, pay the exact deposit or balance shown, then submit their GCash reference and receipt image. Admins verify or reject receipts from **Reports and transactions**.
+- Customers scan the QR in GCash, choose the configured deposit or full booking total for their first payment, then submit their GCash reference and receipt image. After a deposit is verified, only the remaining balance can be paid. Admins verify or reject receipts from **Reports and transactions**.
 - Uploaded license IDs and payment receipts are stored on Laravel's private `local` disk. Do not move them into `backend/public` or expose them through a public storage link.
 - Verify the QR recipient in the official GCash app before paying. The app must display the intended recipient; never rely only on the masked label shown on this site.
 

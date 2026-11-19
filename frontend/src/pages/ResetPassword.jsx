@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 import PasswordInput from "../components/PasswordInput.jsx";
 
 // Set a new password using the short-lived token issued after code verification.
@@ -13,7 +13,10 @@ export default function ResetPassword() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
+  useAutoDismiss(error, setError, "");
+  useAutoDismiss(message, setMessage, "");
   const [busy, setBusy] = useState(false);
 
   if (!email || !token) return <Navigate to="/forgot-password" replace />;
@@ -32,6 +35,7 @@ export default function ResetPassword() {
         password_confirmation: confirmPassword,
       });
       setMessage(data.message);
+      setCompleted(true);
       setPassword("");
       setConfirmPassword("");
     } catch (requestError) {
@@ -51,14 +55,10 @@ export default function ResetPassword() {
         <h1 className="mt-2 text-center text-3xl font-bold text-slate-900">Set a new password</h1>
         <p className="mt-3 text-center text-sm text-slate-500">Choose a new password for {email}.</p>
 
-        {message && (
-          <div role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-            {message} <Link to="/" className="font-semibold underline">Return to log in</Link>
-          </div>
-        )}
+        {message && <div role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{message}</div>}
         {error && <div role="alert" className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
 
-        {!message && (
+        {!completed && (
           <form onSubmit={submit} className="mt-7 space-y-4">
             <label className="block text-sm font-medium text-slate-700">
               New password
@@ -90,7 +90,7 @@ export default function ResetPassword() {
           </form>
         )}
 
-        {!message && <Link to="/" className="mt-6 block text-center text-sm font-semibold text-orange-700 underline underline-offset-2 hover:text-orange-900">Return to log in</Link>}
+        <Link to="/" className="mt-6 block text-center text-sm font-semibold text-orange-700 underline underline-offset-2 hover:text-orange-900">Return to log in</Link>
       </section>
     </main>
   );

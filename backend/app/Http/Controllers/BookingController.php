@@ -7,10 +7,12 @@ use App\Models\Vehicle;
 use App\Models\VehicleBooking;
 use App\Models\AdminAuditLog;
 use App\Models\BookingPayment;
+use App\Models\BookingPaymentEvent;
 use App\Services\BookingPaymentService;
 use App\Support\Accounts;
 use App\Support\Money;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Auth;
@@ -99,6 +101,7 @@ class BookingController extends Controller
                 'id' => $booking->id,
                 'type' => 'vehicle',
                 'status' => $booking->status ?? 'Pending',
+                'payment_status' => $booking->payment_status,
                 'customer_name' => $booking->customer_name,
                 'vehicle_name' => $booking->vehicle_name,
                 'pickup_date' => $booking->pickup_date,
@@ -127,6 +130,7 @@ class BookingController extends Controller
                 'id' => $booking->id,
                 'type' => 'tour',
                 'status' => $booking->status ?? 'Pending',
+                'payment_status' => $booking->payment_status,
                 'customer_name' => $booking->full_name,
                 'vehicle_name' => $booking->route_name,
                 'pickup_date' => $booking->tour_date,
@@ -162,6 +166,7 @@ class BookingController extends Controller
             'id' => $payment->id,
             'booking_reference' => $payment->booking_reference,
             'transaction_reference' => $payment->transaction_reference,
+            'payment_method' => $payment->payment_method,
             'status' => $payment->status,
             'amount_due' => (float) $payment->amount_due,
             'amount_paid' => (float) $payment->amount_paid,
@@ -171,45 +176,80 @@ class BookingController extends Controller
     }
 
     // Customers may cancel only their own pending reservations.
-    public function cancelVehicleBooking(VehicleBooking $booking)
+    public function cancelVehicleBooking(VehicleBooking $booking, BookingPaymentService $payments)
     {
-        if ($booking->user_id !== Auth::guard('web')->id()) {
-            return response()->json(['message' => 'This booking does not belong to your account.'], 403);
-        }
-
-        if (($booking->status ?? 'Pending') !== 'Pending') {
-            return response()->json(['message' => 'Only pending bookings can be cancelled.'], 422);
-        }
-
-        $updated = VehicleBooking::whereKey($booking->id)
-            ->where('status', 'Pending')
-            ->update(['status' => 'Cancelled']);
-        if (! $updated) {
-            return response()->json(['message' => 'Only pending bookings can be cancelled.'], 422);
-        }
-
-        return response()->json(['message' => 'Vehicle booking cancelled.']);
+        return $this->cancelPendingBooking($booking, 'vehicle', $payments);
     }
 
     // Cancel a tour reservation only when it belongs to the customer and is pending.
-    public function cancelTourBooking(TourBooking $booking)
+    public function cancelTourBooking(TourBooking $booking, BookingPaymentService $payments)
     {
-        if ($booking->user_id !== Auth::guard('web')->id()) {
+        return $this->cancelPendingBooking($booking, 'tour', $payments);
+    }
+
+    private function cancelPendingBooking(Model $booking, string $type, BookingPaymentService $payments)
+    {
+        $userId = Auth::guard('web')->id();
+        if ((int) $booking->user_id !== (int) $userId) {
             return response()->json(['message' => 'This booking does not belong to your account.'], 403);
         }
 
-        if (($booking->status ?? 'Pending') !== 'Pending') {
-            return response()->json(['message' => 'Only pending bookings can be cancelled.'], 422);
-        }
+        return DB::transaction(function () use ($booking, $type, $payments, $userId) {
+            $payment = BookingPayment::where('booking_type', $type)
+                ->where('booking_id', $booking->id)
+                ->lockForUpdate()
+                ->first();
 
-        $updated = TourBooking::whereKey($booking->id)
-            ->where('status', 'Pending')
-            ->update(['status' => 'Cancelled']);
-        if (! $updated) {
-            return response()->json(['message' => 'Only pending bookings can be cancelled.'], 422);
-        }
+            $lockedBooking = $booking->newQuery()
+                ->whereKey($booking->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ((int) $lockedBooking->user_id !== (int) $userId) {
+                return response()->json(['message' => 'This booking does not belong to your account.'], 403);
+            }
+            if (($lockedBooking->status ?? 'Pending') !== 'Pending') {
+                return response()->json(['message' => 'Only pending bookings can be cancelled.'], 422);
+            }
+            if (($payment && (
+                (float) $payment->amount_paid > 0
+                || in_array($payment->status, ['Submitted', 'Verified'], true)
+            )) || in_array($lockedBooking->payment_status, ['Submitted', 'Verified'], true)) {
+                return response()->json([
+                    'message' => 'This booking cannot be cancelled while a payment is submitted or after a deposit has been verified. Please contact RentWheels for assistance.',
+                ], 422);
+            }
 
-        return response()->json(['message' => 'Tour booking cancelled.']);
+            $lockedBooking->status = 'Cancelled';
+            if (Schema::hasColumn($lockedBooking->getTable(), 'payment_status')) {
+                $lockedBooking->payment_status = 'Cancelled';
+            }
+            $lockedBooking->save();
+
+            if ($payment) {
+                $reference = $payment->transaction_reference ?: $payments->newReference();
+                $payment->transaction_reference = $reference;
+                $payment->status = 'Cancelled';
+                $payment->save();
+
+                BookingPaymentEvent::create([
+                    'booking_payment_id' => $payment->id,
+                    'transaction_reference' => $reference,
+                    'action' => 'cancelled',
+                    'actor_type' => 'customer',
+                    'actor_id' => $userId,
+                    'reason' => 'Booking cancelled before any payment was verified.',
+                ]);
+                $this->recordAudit('customer', $userId, 'payment_cancelled', $type.'_payment', $payment->id, [
+                    'booking_id' => $lockedBooking->id,
+                ]);
+            }
+
+            $this->recordAudit('customer', $userId, 'booking_cancelled', $type.'_booking', $lockedBooking->id);
+
+            return response()->json([
+                'message' => 'Booking and unpaid payment transaction cancelled.',
+            ]);
+        });
     }
 
     // Validate availability and create a vehicle reservation with server-calculated pricing.

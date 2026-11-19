@@ -103,10 +103,10 @@ export function BookingSuccessModal({ title, reference, rows, total, payment, on
         </div>
         <p className="mt-4 text-sm text-slate-600">Total: <strong className="text-slate-950">{total}</strong></p>
 
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {paymentUrl && <Link to={paymentUrl} className="rw-btn whitespace-nowrap rounded-full bg-orange-600 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700 sm:order-3">Pay deposit</Link>}
-          <button type="button" onClick={onClose} className="rw-btn whitespace-nowrap rounded-full border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:order-1">Close</button>
-          <button type="button" aria-label="View my bookings" onClick={onViewBookings} className="rw-btn whitespace-nowrap rounded-full border border-orange-200 px-4 py-3 text-sm font-semibold text-orange-700 hover:bg-orange-50 sm:order-2">Bookings</button>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          {paymentUrl && <Link to={paymentUrl} className="rw-btn col-span-2 flex w-full items-center justify-center rounded-full bg-orange-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700">Choose payment amount</Link>}
+          <button type="button" onClick={onClose} className="rw-btn rounded-full border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Close</button>
+          <button type="button" aria-label="View my bookings" onClick={onViewBookings} className="rw-btn rounded-full border border-orange-200 px-4 py-3 text-sm font-semibold text-orange-700 hover:bg-orange-50">Bookings</button>
         </div>
       </section>
     </Backdrop>

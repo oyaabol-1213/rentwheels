@@ -42,4 +42,26 @@ class BookingPaymentService
     {
         return 'RW-'.now()->format('ymd').'-'.Str::upper(Str::random(8));
     }
+
+    /**
+     * @return list<float>
+     */
+    public function allowedAmounts(BookingPayment $payment): array
+    {
+        $remaining = max(0, round((float) $payment->total_amount - (float) $payment->amount_paid, 2));
+        if ($remaining <= 0) {
+            return [];
+        }
+
+        if ($payment->status === 'Verified' || (float) $payment->amount_paid > 0) {
+            return [$remaining];
+        }
+
+        $amounts = array_map(
+            static fn ($amount) => round((float) $amount, 2),
+            [$payment->deposit_amount, $remaining]
+        );
+
+        return array_values(array_unique(array_filter($amounts, static fn ($amount) => $amount > 0)));
+    }
 }

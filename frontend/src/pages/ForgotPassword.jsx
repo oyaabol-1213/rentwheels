@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 
 // Password recovery page: request a code, verify it, and pass the reset token onward.
 export default function ForgotPassword() {
@@ -12,6 +12,8 @@ export default function ForgotPassword() {
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  useAutoDismiss(message, setMessage, "");
+  useAutoDismiss(error, setError, "");
   const [busy, setBusy] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
 

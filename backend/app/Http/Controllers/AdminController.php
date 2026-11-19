@@ -10,7 +10,9 @@ use App\Models\TourBooking;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleBooking;
+use App\Models\VehicleBookingInspection;
 use App\Support\Money;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
@@ -37,9 +39,10 @@ class AdminController extends Controller
             'vehicles' => $vehicles,
             'users' => $isAdmin ? User::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'created_at']) : [],
             'admins' => $isAdmin ? AdminAccount::orderByDesc('created_at')->get(['id', 'name', 'email', 'phone', 'role', 'created_at']) : [],
-            'vehicle_bookings' => VehicleBooking::with('user:id,email')->orderByDesc('created_at')->get()
+            'vehicle_bookings' => VehicleBooking::with(['user:id,email', 'inspections'])->orderByDesc('created_at')->get()
                 ->map(function ($booking) use ($isAdmin) {
                     $data = $booking->toArray() + ['email' => $booking->user?->email];
+                    $data['has_license_image'] = (bool) $booking->license_image_path;
                     if (! $isAdmin) {
                         unset($data['license_number'], $data['license_image_path']);
                     }
@@ -74,8 +77,10 @@ class AdminController extends Controller
             return [
                 'id' => $payment->id,
                 'type' => $payment->booking_type,
+                'booking_id' => $payment->booking_id,
                 'reference' => $payment->booking_reference,
                 'transaction_reference' => $payment->transaction_reference,
+                'payment_method' => $payment->payment_method,
                 'customer' => $payment->booking_type === 'vehicle' ? $booking?->customer_name : $booking?->full_name,
                 'email' => $booking?->user?->email,
                 'description' => $payment->booking_type === 'vehicle' ? $booking?->vehicle_name : $booking?->route_name,
@@ -100,7 +105,7 @@ class AdminController extends Controller
 
         $admin = auth('admin')->user();
         AdminAuditLog::create([
-            'actor_type' => 'admin',
+            'actor_type' => $admin?->role === 'staff' ? 'staff' : 'admin',
             'actor_id' => $admin?->getAuthIdentifier(),
             'action' => $action,
             'entity_type' => $entityType,
@@ -246,11 +251,21 @@ class AdminController extends Controller
         if ($attachment === 'license' && $type !== 'vehicle') {
             abort(404);
         }
-        if ($attachment === 'license' && ! auth('admin')->user()?->isAdmin()) {
+        if ($attachment === 'payment-proof' && ! auth('admin')->user()?->isAdmin()) {
             abort(403);
         }
 
         $booking = $model::findOrFail($bookingId);
+        $admin = auth('admin')->user();
+        if ($attachment === 'license' && ! $admin?->isAdmin()) {
+            abort_unless(
+                $type === 'vehicle'
+                    && $booking->status === 'Confirmed'
+                    && Carbon::parse($booking->pickup_date)->toDateString() <= today()->toDateString(),
+                403
+            );
+            $this->audit('license_id_viewed', 'vehicle_booking', $booking->id, ['stage' => 'pickup']);
+        }
         $column = $attachment === 'license' ? 'license_image_path' : 'payment_proof_path';
         if (! Schema::hasColumn((new $model)->getTable(), $column)) {
             abort(404);
@@ -258,7 +273,88 @@ class AdminController extends Controller
         $path = $booking->{$column};
         abort_unless($path && Storage::disk('local')->exists($path), 404);
 
+        if ($attachment === 'license') {
+            $mimeType = Storage::disk('local')->mimeType($path);
+            abort_unless(in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
+
+            return response()->file(Storage::disk('local')->path($path), [
+                'Content-Type' => $mimeType,
+                'Content-Disposition' => 'inline',
+                'Cache-Control' => 'private, no-store, max-age=0',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
         return Storage::disk('local')->download($path);
+    }
+
+    public function storeVehicleInspection(Request $request, VehicleBooking $booking)
+    {
+        $data = $request->validate([
+            'stage' => ['required', 'in:pickup,return'],
+            'odometer_km' => ['required', 'integer', 'min:0', 'max:2000000'],
+            'fuel_level' => ['required', 'in:Empty,1/4,1/2,3/4,Full'],
+            'condition_notes' => ['nullable', 'string', 'max:2000'],
+            'keys_confirmed' => ['required', 'boolean'],
+            'customer_acknowledged' => ['required', 'accepted'],
+        ], [
+            'customer_acknowledged.accepted' => 'Customer acknowledgment is required to save this checklist.',
+        ]);
+
+        return DB::transaction(function () use ($booking, $data) {
+            $booking = VehicleBooking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            $today = today()->toDateString();
+
+            if ($data['stage'] === 'pickup') {
+                abort_unless(
+                    $booking->status === 'Confirmed'
+                        && Carbon::parse($booking->pickup_date)->toDateString() <= $today,
+                    422,
+                    'Pickup inspection is available only for a confirmed booking on or after its scheduled date.'
+                );
+            } else {
+                abort_unless(
+                    in_array($booking->status, ['Confirmed', 'Completed'], true)
+                        && Carbon::parse($booking->return_date)->toDateString() <= $today,
+                    422,
+                    'Return inspection is available only on or after the scheduled return date.'
+                );
+
+                $pickupInspection = VehicleBookingInspection::where('vehicle_booking_id', $booking->id)
+                    ->where('stage', 'pickup')
+                    ->first();
+                abort_unless($pickupInspection, 422, 'Complete the pickup checklist before recording the return.');
+                abort_if((int) $data['odometer_km'] < $pickupInspection->odometer_km, 422, 'Return odometer cannot be lower than the pickup reading.');
+            }
+
+            $inspection = VehicleBookingInspection::updateOrCreate(
+                ['vehicle_booking_id' => $booking->id, 'stage' => $data['stage']],
+                [
+                    'odometer_km' => $data['odometer_km'],
+                    'fuel_level' => $data['fuel_level'],
+                    'condition_notes' => isset($data['condition_notes']) ? trim($data['condition_notes']) : null,
+                    'keys_confirmed' => $data['keys_confirmed'],
+                    'customer_acknowledged' => $data['customer_acknowledged'],
+                    'recorded_by' => auth('admin')->id(),
+                ]
+            );
+
+            if ($data['stage'] === 'return' && $booking->status === 'Confirmed') {
+                $booking->status = 'Completed';
+                $booking->save();
+            }
+
+            $this->audit($data['stage'].'_inspection_recorded', 'vehicle_booking', $booking->id, [
+                'odometer_km' => $inspection->odometer_km,
+                'fuel_level' => $inspection->fuel_level,
+            ]);
+
+            return response()->json([
+                'message' => ucfirst($data['stage']).' checklist saved.',
+                'inspection' => $inspection,
+                'booking_status' => $booking->status,
+            ]);
+        });
     }
 
     // Change vehicle booking status while checking overlaps before confirmation.
@@ -267,6 +363,13 @@ class AdminController extends Controller
         $data = $request->validate([
             'status' => ['required', 'in:Pending,Confirmed,Cancelled,Completed'],
         ]);
+        abort_if(
+            auth('admin')->user()?->role === 'staff'
+                && $data['status'] === 'Completed'
+                && $booking->status !== 'Completed',
+            422,
+            'Record the vehicle return checklist to complete this booking.'
+        );
 
         return DB::transaction(function () use ($booking, $data) {
             $booking = VehicleBooking::whereKey($booking->id)->lockForUpdate()->firstOrFail();

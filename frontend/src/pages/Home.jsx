@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext.jsx";
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
 import Reveal from "../components/Reveal.jsx";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 
 // Each featured card has its own badge color, a short description and three quick facts.
 const FEATURED = [
@@ -33,6 +33,7 @@ export default function Home() {
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState("");
   const [notice, setNotice] = useState("");
+  useAutoDismiss(notice, setNotice, "");
   const [busy, setBusy] = useState(false);
 
   async function loadReviews() {

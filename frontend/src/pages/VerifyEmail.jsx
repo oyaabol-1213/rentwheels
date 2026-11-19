@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import OtpInput from "../components/OtpInput.jsx";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 
 const PENDING_KEY = "rw_pending_verification_email";
 const RESEND_SECONDS = 60;
@@ -46,6 +46,8 @@ export default function VerifyEmail() {
   const [verified, setVerified] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  useAutoDismiss(message, setMessage, "");
+  useAutoDismiss(error, setError, "");
   const [resendSeconds, setResendSeconds] = useState(state?.resendIn ?? 0);
 
   useEffect(() => {

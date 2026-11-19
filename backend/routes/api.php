@@ -22,21 +22,20 @@ Route::middleware('web')->group(function () {
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // Public fleet, vehicle availability, reviews, and Tour Van booking endpoints.
+    // Public fleet, vehicle availability, reviews, and payment endpoints.
     Route::get('/vehicles', [VehicleController::class, 'index']);
     Route::get('/vehicles/{vehicle}/availability', [VehicleController::class, 'availability']);
     Route::get('/reviews', [ReviewController::class, 'index']);
     Route::get('/payments/{payment}', [PaymentController::class, 'show']);
     Route::post('/payments/{payment}/receipt', [PaymentController::class, 'submitReceipt'])->middleware('throttle:10,1');
 
-    // Tour bookings accept guests too (user_id is nullable in the table)
     Route::get('/tour-bookings/availability', [BookingController::class, 'tourAvailability']);
-    Route::post('/tour-bookings', [BookingController::class, 'storeTour']);
 
     // Customer account, profile, review, and booking endpoints.
     Route::middleware('account')->group(function () {
         Route::get('/my-bookings', [BookingController::class, 'myBookings']);
         Route::post('/vehicle-bookings', [BookingController::class, 'storeVehicle']);
+        Route::post('/tour-bookings', [BookingController::class, 'storeTour']);
         Route::patch('/vehicle-bookings/{booking}/cancel', [BookingController::class, 'cancelVehicleBooking']);
         Route::patch('/tour-bookings/{booking}/cancel', [BookingController::class, 'cancelTourBooking']);
         Route::post('/reviews', [ReviewController::class, 'store']);
@@ -49,8 +48,10 @@ Route::middleware('web')->group(function () {
         Route::get('/dashboard', [AdminController::class, 'dashboard']);
         Route::patch('/vehicle-bookings/{booking}/status', [AdminController::class, 'updateVehicleBookingStatus']);
         Route::patch('/tour-bookings/{booking}/status', [AdminController::class, 'updateTourBookingStatus']);
+        Route::post('/vehicle-bookings/{booking}/inspection', [AdminController::class, 'storeVehicleInspection']);
         Route::patch('/bookings/{type}/{bookingId}/payment-status', [AdminController::class, 'updatePaymentStatus'])
             ->whereIn('type', ['vehicle', 'tour']);
+        Route::post('/payments/{payment}/cash-report', [PaymentController::class, 'reportCashPayment']);
         Route::get('/payments/{payment}/receipt', [PaymentController::class, 'adminReceipt']);
         Route::get('/bookings/{type}/{booking}/{attachment}', [AdminController::class, 'downloadBookingAttachment'])
             ->whereIn('type', ['vehicle', 'tour'])

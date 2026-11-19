@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext.jsx";
 import { errorMessage } from "../api.js";
+import { useAutoDismiss } from "../hooks.js";
 import PasswordInput from "./PasswordInput.jsx";
 
 const EMPTY_SIGNUP = { name: "", phone: "", email: "", password: "", confirm: "" };
@@ -30,6 +31,7 @@ export default function AuthDrawer() {
   const [lastPanel, setLastPanel] = useState("login"); // remembered so the right card stays on screen while closing
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useAutoDismiss(error, setError, "");
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [signupForm, setSignupForm] = useState(EMPTY_SIGNUP);
   const loginEmailRef = useRef(null);

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
-import { useDocumentTitle } from "../hooks.js";
+import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 import PasswordInput from "../components/PasswordInput.jsx";
 
 const EMPTY_PASSWORD = { current_password: "", new_password: "", confirm_password: "" };
@@ -13,6 +13,7 @@ export default function Profile() {
   const { user, loading, isAdmin, setUser, logout, openLogin } = useAuth();
   const navigate = useNavigate();
   const [notice, setNotice] = useState(null);
+  useAutoDismiss(notice, setNotice);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [file, setFile] = useState(null);
