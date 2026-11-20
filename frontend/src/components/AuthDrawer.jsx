@@ -9,11 +9,11 @@ import PasswordInput from "./PasswordInput.jsx";
 const EMPTY_SIGNUP = { name: "", phone: "", email: "", password: "", confirm: "" };
 const SLIDE_MS = 320; // just over the 0.3 s animation time in app.css (.rw-card-* and .rw-overlay-*)
 
-// Each card is always in one of these states. app.css has an animation for each one:
-//   hidden - waiting off-screen on the right (a closed drawer)
-//   enter  - slides in from the right and sits on top
-//   exit   - slides back out to the right (the drawer closes)
-// The card that is entering always gets the higher z-index, so it slides over the leaving one.
+// Authentication
+// Authentication
+// Authentication
+// Authentication
+// Authentication
 const CARD_CLASS = {
   hidden: "rw-card-hidden z-10",
   enter: "rw-card-enter is-active z-20",
@@ -21,7 +21,7 @@ const CARD_CLASS = {
 };
 const isOnTop = (state) => state === "enter";
 
-// Login/sign-up drawer state, panel switching, form submission, and dismissal.
+// Authentication
 export default function AuthDrawer() {
   const { drawer, openLogin, openSignup, closeDrawer, login, signup } = useAuth();
   const navigate = useNavigate();
@@ -40,20 +40,20 @@ export default function AuthDrawer() {
   const current = drawer || lastPanel; // the card that should be on top
   const isSignup = current === "signup";
 
-  // Decide what every card should do whenever the drawer opens, switches or closes.
+  // Authentication
   useEffect(() => {
     if (drawer) {
       setLastPanel(drawer);
       setMounted(true);
       setCards((c) => ({
-        // the card we are switching TO slides in; the other one (if it was open) closes
+        // Authentication
         login: drawer === "login" ? "enter" : isOnTop(c.login) ? "exit" : c.login,
         signup: drawer === "signup" ? "enter" : isOnTop(c.signup) ? "exit" : c.signup,
       }));
       return undefined;
     }
 
-    // Closing: everything that is on screen slides out to the right, then the drawer is removed.
+    // Authentication
     setCards((c) => ({
       login: isOnTop(c.login) ? "exit" : c.login,
       signup: isOnTop(c.signup) ? "exit" : c.signup,
@@ -65,7 +65,7 @@ export default function AuthDrawer() {
     return () => clearTimeout(timer);
   }, [drawer]);
 
-  // Stop the page behind from scrolling and let Esc close the panel.
+  // Authentication
   useEffect(() => {
     if (!mounted) return undefined;
     const oldOverflow = document.body.style.overflow;
@@ -78,7 +78,7 @@ export default function AuthDrawer() {
     };
   }, [mounted, closeDrawer]);
 
-  // Put the cursor in the first field once the card has slid in.
+  // Authentication
   useEffect(() => {
     if (!drawer) return undefined;
     const timer = setTimeout(() => (drawer === "signup" ? signupNameRef : loginEmailRef).current?.focus({ preventScroll: true }), 400);
@@ -87,7 +87,7 @@ export default function AuthDrawer() {
 
   if (!mounted) return null;
 
-  // Send login credentials and display API errors in the active panel.
+  // Authentication
   async function submitLogin(e) {
     e.preventDefault();
     setBusy(true);
@@ -98,7 +98,7 @@ export default function AuthDrawer() {
       closeDrawer();
       if (user.account_type === "admin") navigate("/admin");
     } catch (err) {
-      // Correct password but the email was never verified: continue on the verification page.
+      // Authentication
       if (err?.response?.status === 403 && err.response.data?.requires_verification) {
         const pendingEmail = err.response.data.email || loginForm.email.trim();
         setLoginForm({ email: "", password: "" });
@@ -112,7 +112,7 @@ export default function AuthDrawer() {
     }
   }
 
-  // Validate and submit a new customer account.
+  // Authentication
   async function submitSignup(e) {
     e.preventDefault();
     if (signupForm.password.length < 6) {
@@ -135,7 +135,7 @@ export default function AuthDrawer() {
       const pendingEmail = result.email || signupForm.email.trim();
       setSignupForm(EMPTY_SIGNUP);
       closeDrawer();
-      // The account exists but is unverified: the customer enters the emailed code to finish.
+      // Authentication
       navigate("/verify-email", { state: { email: pendingEmail, resendIn: result.resend_in ?? 60 } });
     } catch (err) {
       setError(errorMessage(err, "Signup failed."));
@@ -154,7 +154,7 @@ export default function AuthDrawer() {
   const submitButton = "rw-btn w-full rounded-xl bg-orange-600 px-4 py-3 font-semibold text-white shadow-md shadow-orange-600/30 hover:bg-orange-700 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60";
   const cardBase = "rw-auth-card absolute inset-0 flex flex-col justify-center overflow-y-auto bg-white px-6 py-10 shadow-2xl sm:px-10";
 
-  // Only a card on top of the stack can be clicked or tabbed into.
+  // Authentication
   const loginActive = isOnTop(cards.login);
   const signupActive = isOnTop(cards.signup);
 
@@ -165,7 +165,7 @@ export default function AuthDrawer() {
       onClick={(event) => event.target === event.currentTarget && closeDrawer()}
     >
       <div className="absolute right-0 top-0 h-full w-full max-w-md">
-        {/* Login panel and customer sign-in form. */}
+        {/* Authentication */}
         <section
           role="dialog"
           aria-modal="true"
@@ -206,7 +206,7 @@ export default function AuthDrawer() {
           </p>
         </section>
 
-        {/* Sign-up panel and new customer account form. */}
+        {/* Authentication */}
         <section
           role="dialog"
           aria-modal="true"

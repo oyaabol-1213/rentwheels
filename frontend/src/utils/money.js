@@ -1,4 +1,4 @@
-// Shared price, date, and rental-duration helpers for website booking screens.
+// Money
 export function priceNumber(text) {
   const numeric = String(text ?? "").replace(/[^0-9.]/g, "");
   return Number.parseFloat(numeric || "0");
@@ -20,7 +20,7 @@ export function formatDisplayDate(value) {
   });
 }
 
-/** Inclusive day count, same rule the PHP version used (same day = 1 day). */
+/* Money */
 export function rentalDays(start, end) {
   if (!start || !end) return 0;
   const a = new Date(`${start}T00:00:00`);

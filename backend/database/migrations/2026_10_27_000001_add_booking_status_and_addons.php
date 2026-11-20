@@ -9,7 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Add status, vehicle linkage, and add-on totals used by booking workflows.
+        // 2026_10_27_000001_add_booking_status_and_addons
         Schema::table('vehicle_bookings', function (Blueprint $table) {
             if (! Schema::hasColumn('vehicle_bookings', 'vehicle_id')) {
                 $table->integer('vehicle_id')->nullable();
@@ -40,7 +40,7 @@ return new class extends Migration
             }
         });
 
-        // Link legacy vehicle bookings to their fleet records when possible.
+        // 2026_10_27_000001_add_booking_status_and_addons
         if (Schema::hasColumn('vehicle_bookings', 'vehicle_id')) {
             DB::table('vehicle_bookings')
                 ->whereNull('vehicle_id')
@@ -64,7 +64,7 @@ return new class extends Migration
                 });
         }
 
-        // Index reservation dates and statuses for availability checks.
+        // 2026_10_27_000001_add_booking_status_and_addons
         $vehicleIndexes = collect(Schema::getIndexes('vehicle_bookings'))->pluck('name');
         if (! $vehicleIndexes->contains('idx_vehicle_bookings_vehicle_dates')) {
             Schema::table('vehicle_bookings', function (Blueprint $table) {

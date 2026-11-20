@@ -30,7 +30,7 @@ const QUESTIONS = [
   },
 ];
 
-// Public help page with answers about booking, availability, and payment.
+// FAQ
 export default function FAQ() {
   useDocumentTitle("Frequently Asked Questions | RentWheels");
 

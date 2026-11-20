@@ -1,10 +1,6 @@
 <?php
 
-/*
- | Two separate account tables in the existing database:
- |   users          -> guard "web"   (customers)
- |   admin_accounts -> guard "admin" (admin / super_admin)
- */
+// Auth
 return [
     'defaults' => [
         'guard' => 'web',

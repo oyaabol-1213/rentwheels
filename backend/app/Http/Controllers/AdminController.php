@@ -12,6 +12,7 @@ use App\Models\Vehicle;
 use App\Models\VehicleBooking;
 use App\Models\VehicleBookingInspection;
 use App\Support\Money;
+use App\Support\VehicleInventory;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -23,7 +24,7 @@ use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
-    // Admin panel dashboard data and booking/fleet/account management actions.
+    // Admin Panel
     public function dashboard()
     {
         $vehicles = Vehicle::orderBy('id')->get(Vehicle::listingColumns());
@@ -357,7 +358,7 @@ class AdminController extends Controller
         });
     }
 
-    // Change vehicle booking status while checking overlaps before confirmation.
+    // Admin Panel
     public function updateVehicleBookingStatus(Request $request, VehicleBooking $booking)
     {
         $data = $request->validate([
@@ -381,21 +382,21 @@ class AdminController extends Controller
                 } else {
                     $vehicleQuery->where('name', $booking->vehicle_name);
                 }
-                $vehicleQuery->first();
+                $vehicle = $vehicleQuery->first();
+                $overlappingRanges = $vehicle
+                    ? VehicleInventory::overlappingRanges(
+                        $vehicle,
+                        Carbon::parse($booking->pickup_date),
+                        Carbon::parse($booking->return_date),
+                        $booking->id
+                    )
+                    : collect();
 
-                $overlap = VehicleBooking::whereKeyNot($booking->id)
-                    ->where(function ($query) use ($booking) {
-                        $query->where('vehicle_id', $booking->vehicle_id)
-                            ->orWhere(function ($legacy) use ($booking) {
-                                $legacy->whereNull('vehicle_id')->where('vehicle_name', $booking->vehicle_name);
-                            });
-                    })
-                    ->where('status', '!=', 'Cancelled')
-                    ->where('pickup_date', '<=', $booking->return_date)
-                    ->where('return_date', '>=', $booking->pickup_date)
-                    ->exists();
-
-                if ($overlap) {
+                if ($vehicle && VehicleInventory::peakReservations(
+                    $overlappingRanges,
+                    Carbon::parse($booking->pickup_date),
+                    Carbon::parse($booking->return_date)
+                ) >= $vehicle->stock_count) {
                     return response()->json(['message' => 'This booking overlaps another active reservation and cannot be confirmed.'], 422);
                 }
             }
@@ -412,7 +413,7 @@ class AdminController extends Controller
         });
     }
 
-    // Change Tour Van booking status while preventing duplicate-date confirmation.
+    // Admin Panel
     public function updateTourBookingStatus(Request $request, TourBooking $booking)
     {
         $data = $request->validate([
@@ -447,7 +448,7 @@ class AdminController extends Controller
         });
     }
 
-    // Super-admin account and fleet-management actions.
+    // Admin Panel
     public function storeAdmin(Request $request)
     {
         $data = $request->validate([
@@ -471,7 +472,7 @@ class AdminController extends Controller
         return response()->json(['message' => 'Admin account created successfully.'], 201);
     }
 
-    // Add a fleet record and optionally save its photo for the public catalog.
+    // Admin Panel
     public function storeVehicle(Request $request)
     {
         $data = $request->validate([
@@ -480,6 +481,7 @@ class AdminController extends Controller
             'category' => ['required', 'string', 'max:100'],
             'price_per_day' => ['required', 'string', 'max:50'],
             'status' => ['nullable', 'in:Available,Limited,Unavailable'],
+            'stock_count' => ['nullable', 'integer', 'min:0', 'max:9999'],
             'details' => ['nullable', 'string', 'max:2000'],
             'image' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
         ], [
@@ -489,13 +491,13 @@ class AdminController extends Controller
             'image.uploaded' => 'The photo could not be uploaded. Please try a smaller file.',
         ]);
 
-        // Accept "2400", "Php 2,400" or "Php 2,400.00" and always save it the same way.
+        // Admin Panel
         $price = Money::parse($data['price_per_day']);
         if ($price <= 0) {
             return response()->json(['message' => 'Please enter a valid rate per day.'], 422);
         }
 
-        // Save the photo in public/uploads/vehicles (same idea as profile photos).
+        // Admin Panel
         $imagePath = null;
         if ($request->hasFile('image')) {
             $file = $request->file('image');
@@ -504,15 +506,26 @@ class AdminController extends Controller
             $imagePath = 'uploads/vehicles/' . $fileName;
         }
 
+        $stockCount = isset($data['stock_count'])
+            ? (int) $data['stock_count']
+            : match ($data['status'] ?? 'Available') {
+                'Unavailable' => 0,
+                'Limited' => 3,
+                default => 4,
+            };
         $vehicleData = [
             'name' => trim($data['name']),
             'type' => trim($data['type']),
             'category' => trim($data['category']),
             'price_per_day' => Money::format($price),
-            'status' => $data['status'] ?? 'Available',
+            'status' => Vehicle::statusForStock($stockCount),
         ];
 
-        // Store detail chips as a normalized comma-separated string for the catalog.
+        if (Schema::hasColumn('vehicles', 'stock_count')) {
+            $vehicleData['stock_count'] = $stockCount;
+        }
+
+        // Admin Panel
         if (Schema::hasColumn('vehicles', 'details')) {
             $vehicleData['details'] = collect(explode(',', $data['details'] ?? ''))
                 ->map(fn ($detail) => trim($detail))
@@ -525,34 +538,70 @@ class AdminController extends Controller
         }
 
         $vehicle = Vehicle::create($vehicleData);
-        $this->audit('vehicle_created', 'vehicle', $vehicle->id, ['name' => $vehicle->name]);
+        $this->audit('vehicle_created', 'vehicle', $vehicle->id, [
+            'name' => $vehicle->name,
+            'stock_count' => $stockCount,
+        ]);
 
         return response()->json(['message' => 'Vehicle added successfully.'], 201);
     }
 
-    // Update vehicle availability for the public fleet and booking forms.
+    // Admin Panel
     public function updateVehicleStatus(Request $request, Vehicle $vehicle)
     {
         $data = $request->validate([
             'status' => ['required', 'in:Available,Limited,Unavailable'],
         ]);
 
+        $stockCount = match ($data['status']) {
+            'Unavailable' => 0,
+            'Limited' => 3,
+            default => 4,
+        };
         $previous = $vehicle->status;
-        $vehicle->status = $data['status'];
+        if (Schema::hasColumn('vehicles', 'stock_count')) {
+            $vehicle->stock_count = $stockCount;
+        }
+        $vehicle->status = Vehicle::statusForStock($stockCount);
         $vehicle->save();
-        $this->audit('vehicle_status_changed', 'vehicle', $vehicle->id, [
+        $this->audit('vehicle_stock_updated', 'vehicle', $vehicle->id, [
             'from' => $previous,
             'to' => $vehicle->status,
+            'stock_count' => $stockCount,
         ]);
 
-        return response()->json(['message' => $vehicle->name . ' is now marked as ' . $data['status'] . '.']);
+        return response()->json(['message' => $vehicle->name . ' stock updated to ' . $stockCount . '.']);
     }
 
-    // Remove a fleet record and its uploaded photo.
+    public function updateVehicleStock(Request $request, Vehicle $vehicle)
+    {
+        abort_unless(Schema::hasColumn('vehicles', 'stock_count'), 409, 'Vehicle stock is not configured.');
+
+        $data = $request->validate([
+            'stock_count' => ['required', 'integer', 'min:0', 'max:9999'],
+        ]);
+        $previous = $vehicle->stock_count;
+        $vehicle->stock_count = (int) $data['stock_count'];
+        $vehicle->status = Vehicle::statusForStock($vehicle->stock_count);
+        $vehicle->save();
+        $this->audit('vehicle_stock_updated', 'vehicle', $vehicle->id, [
+            'from' => $previous,
+            'to' => $vehicle->stock_count,
+            'status' => $vehicle->status,
+        ]);
+
+        return response()->json([
+            'message' => $vehicle->name . ' stock updated to ' . $vehicle->stock_count . '.',
+            'stock_count' => $vehicle->stock_count,
+            'status' => $vehicle->status,
+        ]);
+    }
+
+    // Admin Panel
     public function destroyVehicle(Vehicle $vehicle)
     {
         $this->audit('vehicle_deleted', 'vehicle', $vehicle->id, ['name' => $vehicle->name]);
-        // Remove the uploaded photo too, so the folder does not fill up with unused files.
+        // Admin Panel
         if (Vehicle::hasImageColumn() && $vehicle->image && str_starts_with($vehicle->image, 'uploads/vehicles/')) {
             File::delete(public_path($vehicle->image));
         }

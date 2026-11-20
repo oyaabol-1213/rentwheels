@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import Footer from "../components/Footer.jsx";
 import NavBar from "../components/NavBar.jsx";
+import { SkeletonBlock } from "../components/Skeleton.jsx";
 import { TOUR_ROUTES } from "../data/tourRoutes.js";
 import { VEHICLE_META } from "../data/vehicleCatalog.js";
 import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
@@ -91,7 +92,28 @@ export default function GcashPayment() {
   }
 
   if (loading) {
-    return <><NavBar /><main className="mx-auto min-h-screen max-w-4xl p-8 text-center text-slate-500">Loading payment details…</main><Footer /></>;
+    return (
+      <>
+        <NavBar />
+        <main role="status" aria-label="Loading payment details" className="mx-auto min-h-screen max-w-4xl px-4 py-10 sm:px-6">
+          <span className="sr-only">Loading payment details</span>
+          <div aria-hidden="true" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+            <SkeletonBlock className="h-52 rounded-none sm:h-64" />
+            <div className="space-y-6 p-6 sm:p-8">
+              <SkeletonBlock className="h-4 w-40" />
+              <SkeletonBlock className="h-8 w-2/3" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SkeletonBlock className="h-24 rounded-2xl" />
+                <SkeletonBlock className="h-24 rounded-2xl" />
+              </div>
+              <SkeletonBlock className="h-12 w-full rounded-xl" />
+              <SkeletonBlock className="h-12 w-44 rounded-full" />
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </>
+    );
   }
 
   if (error || !data) {

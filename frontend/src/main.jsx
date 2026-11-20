@@ -5,7 +5,7 @@ import App from "./App.jsx";
 import { AuthProvider } from "./AuthContext.jsx";
 import "./app.css";
 
-// The auth provider initializes the session once for the routed application.
+// App Entry
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>
     <AuthProvider>

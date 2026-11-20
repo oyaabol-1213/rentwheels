@@ -8,21 +8,14 @@ import PasswordInput from "../components/PasswordInput.jsx";
 import ThemeToggle from "../components/ThemeToggle.jsx";
 
 const EMPTY_ADMIN = { name: "", email: "", password: "", role: "staff" };
-const EMPTY_VEHICLE = { name: "", type: "", category: "", price_per_day: "", status: "Available" };
-const STATUS_OPTIONS = ["Available", "Limited", "Unavailable"];
+const EMPTY_VEHICLE = { name: "", type: "", category: "", price_per_day: "", stock_count: "4" };
 const MAX_PHOTO_MB = 4;
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
-// Colors for the status pill (green = ready, amber = few left, grey = not rentable).
+// Admin Panel
 const STATUS_PILL = {
   Available: "bg-emerald-100 text-emerald-800 ring-emerald-200",
   Limited: "bg-amber-100 text-amber-800 ring-amber-200",
   Unavailable: "bg-slate-200 text-slate-700 ring-slate-300",
-};
-// Buttons used in the Actions column to change a vehicle's status.
-const STATUS_BUTTON = {
-  Available: "hover:bg-emerald-100 hover:text-emerald-800",
-  Limited: "hover:bg-amber-100 hover:text-amber-800",
-  Unavailable: "hover:bg-slate-200 hover:text-slate-800",
 };
 const dash = (value) => (value === null || value === undefined || value === "" ? "—" : value);
 const countBookingStatus = (bookings, status) => (bookings || []).filter((booking) => (
@@ -425,7 +418,7 @@ function AdminAccountModal({ onClose, onCreated }) {
   );
 }
 
-// Admin panel: dashboard data, booking management, fleet management, and accounts.
+// Admin Panel
 export default function Admin() {
   useDocumentTitle("Admin Panel | RentWheels");
   const { user, loading, isAdmin, isSuperAdmin, logout } = useAuth();
@@ -441,6 +434,7 @@ export default function Admin() {
   useAutoDismiss(notice, setNotice);
   const [showAdminAccountModal, setShowAdminAccountModal] = useState(false);
   const [vehicleForm, setVehicleForm] = useState(EMPTY_VEHICLE);
+  const [stockDrafts, setStockDrafts] = useState({});
   const [vehicleDetails, setVehicleDetails] = useState([]);
   const [vehicleDetailsInput, setVehicleDetailsInput] = useState("");
   const [confirmingVehicle, setConfirmingVehicle] = useState(false);
@@ -571,7 +565,7 @@ export default function Admin() {
     setPhotoInputKey((key) => key + 1);
   }
 
-  // Show a small preview of the chosen photo, and free the memory when it changes.
+  // Admin Panel
   useEffect(() => {
     if (!photo) {
       setPhotoPreview("");
@@ -582,7 +576,7 @@ export default function Admin() {
     return () => URL.revokeObjectURL(url);
   }, [photo]);
 
-  // Save vehicle data and the comma-separated detail chips to the fleet API.
+  // Admin Panel
   function addVehicle(event) {
     event.preventDefault();
     setNotice(null);
@@ -593,9 +587,9 @@ export default function Admin() {
     return [...vehicleDetails, vehicleDetailsInput.trim()].filter(Boolean).join(", ");
   }
 
-  // Submit the vehicle only after the admin confirms the details in the review dialog.
+  // Admin Panel
   async function confirmAddVehicle() {
-    // A photo means the data is sent as a form (multipart), not plain JSON.
+    // Admin Panel
     const body = new FormData();
     Object.entries(vehicleForm).forEach(([key, value]) => body.append(key, value));
     body.append("details", getVehicleDetailsValue());
@@ -611,7 +605,7 @@ export default function Admin() {
     setSavingVehicle(false);
   }
 
-  // Turn each comma-delimited entry into a removable chip, including pasted text.
+  // Admin Panel
   function updateVehicleDetailsInput(value) {
     const parts = value.split(",");
     if (parts.length > 1) {
@@ -623,7 +617,7 @@ export default function Admin() {
     }
   }
 
-  // Enter commits the current chip; Backspace removes the last chip when input is empty.
+  // Admin Panel
   function handleVehicleDetailsKeyDown(event) {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -635,9 +629,14 @@ export default function Admin() {
     }
   }
 
-  function setVehicleStatus(vehicle, status) {
-    if (vehicle.status === status) return;
-    run(() => api.patch(`/admin/vehicles/${vehicle.id}/status`, { status }));
+  function updateVehicleStock(vehicle) {
+    const stockValue = String(stockDrafts[vehicle.id] ?? vehicle.stock_count);
+    const stockCount = Number(stockValue);
+    if (!stockValue.trim() || !Number.isInteger(stockCount) || stockCount < 0 || stockCount > 9999) {
+      setNotice({ type: "error", text: "Stock must be a whole number from 0 to 9,999." });
+      return;
+    }
+    run(() => api.patch(`/admin/vehicles/${vehicle.id}/stock`, { stock_count: stockCount }));
   }
 
   async function logoutAdmin() {
@@ -717,7 +716,7 @@ export default function Admin() {
         <div className="min-w-0 space-y-6">
         {notice && <div role="status" className={`rw-pop rounded-xl border px-4 py-3 text-sm ${notice.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>{notice.text}</div>}
 
-        {/* Dashboard summary counts. */}
+        {/* Admin Panel */}
         {activeSection === "dashboard" && <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             ["Total users", stats?.users],
@@ -784,7 +783,7 @@ export default function Admin() {
           </Table>
         </>}
 
-        {/* Super-admin vehicle entry form. */}
+        {/* Admin Panel */}
         {isSuperAdmin && activeSection === "vehicles" && <section className="grid gap-5 lg:grid-cols-2">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="text-lg font-bold text-slate-950">Add a vehicle</h2>
@@ -794,7 +793,7 @@ export default function Admin() {
                 <label className="text-sm font-medium text-slate-700">Type<input className={`mt-1 ${inputClass}`} placeholder="Car, Bike, Tour Van" required value={vehicleForm.type} onChange={(event) => setVehicleForm({ ...vehicleForm, type: event.target.value })} /></label>
                 <label className="text-sm font-medium text-slate-700">Category<input className={`mt-1 ${inputClass}`} required value={vehicleForm.category} onChange={(event) => setVehicleForm({ ...vehicleForm, category: event.target.value })} /></label>
                 <label className="text-sm font-medium text-slate-700">Rate per day<input className={`mt-1 ${inputClass}`} placeholder="Php 2,400.00" required value={vehicleForm.price_per_day} onChange={(event) => setVehicleForm({ ...vehicleForm, price_per_day: event.target.value })} /></label>
-                <label className="text-sm font-medium text-slate-700 sm:col-span-2">Availability<select className={`mt-1 ${inputClass}`} value={vehicleForm.status} onChange={(event) => setVehicleForm({ ...vehicleForm, status: event.target.value })}>{STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>
+                <label className="text-sm font-medium text-slate-700">Hub stock<input className={`mt-1 ${inputClass}`} type="number" min="0" max="9999" required value={vehicleForm.stock_count} onChange={(event) => setVehicleForm({ ...vehicleForm, stock_count: event.target.value })} /></label>
                 <div className="sm:col-span-2">
                   <label htmlFor="vehicle-details" className="block text-sm font-medium text-slate-700">Vehicle details <span className="font-normal text-slate-400">(separate each detail with a comma)</span></label>
                   <div className="mt-1 flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 transition hover:border-slate-400 focus-within:border-orange-500 focus-within:ring-4 focus-within:ring-orange-100">
@@ -819,33 +818,24 @@ export default function Admin() {
 
         </section>}
 
-        {/* Fleet list and super-admin vehicle availability/delete actions. */}
-        {activeSection === "vehicles" && <Table title="Vehicles" headers={["Photo", "Name", "Type", "Category", "Rate", "Status", ...(isSuperAdmin ? ["Actions"] : [])]}>
+        {/* Admin Panel */}
+        {activeSection === "vehicles" && <Table title="Vehicles" headers={["Photo", "Name", "Type", "Category", "Rate", "Hub stock", "Status", ...(isSuperAdmin ? ["Actions"] : [])]}>
           {data?.vehicles.map((vehicle) => (
             <tr key={vehicle.id} className="transition-colors hover:bg-orange-50/40">
               <Cell><img className="h-12 w-[4.5rem] rounded-lg object-cover shadow-sm" src={withMeta(vehicle).imageUrl} alt={vehicle.name} /></Cell>
               <Cell className="font-medium text-slate-900">{vehicle.name}</Cell><Cell>{vehicle.type}</Cell><Cell>{vehicle.category}</Cell><Cell>{vehicle.price_per_day}</Cell>
+              <Cell>
+                {isSuperAdmin ? (
+                  <div className="flex items-center gap-2">
+                    <input aria-label={`Hub stock for ${vehicle.name}`} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" type="number" min="0" max="9999" value={stockDrafts[vehicle.id] ?? vehicle.stock_count} onChange={(event) => setStockDrafts((current) => ({ ...current, [vehicle.id]: event.target.value }))} />
+                    <button type="button" onClick={() => updateVehicleStock(vehicle)} disabled={Number(stockDrafts[vehicle.id] ?? vehicle.stock_count) === Number(vehicle.stock_count)} className="rounded-lg bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-800 hover:bg-orange-100 disabled:cursor-default disabled:opacity-50">Save</button>
+                  </div>
+                ) : vehicle.stock_count}
+              </Cell>
               <Cell><span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 ${STATUS_PILL[vehicle.status] || "bg-slate-100 text-slate-700 ring-slate-200"}`}>{vehicle.status}</span></Cell>
               {isSuperAdmin && (
                 <Cell>
                   <div className="flex items-center gap-1.5">
-                    <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-slate-200" role="group" aria-label={`Set status of ${vehicle.name}`}>
-                      {STATUS_OPTIONS.map((status) => {
-                        const active = vehicle.status === status;
-                        return (
-                          <button
-                            key={status}
-                            type="button"
-                            disabled={active}
-                            aria-pressed={active}
-                            onClick={() => setVehicleStatus(vehicle, status)}
-                            className={`px-3 py-1.5 text-xs font-semibold transition ${active ? "cursor-default bg-slate-900 text-white" : `bg-white text-slate-600 ${STATUS_BUTTON[status]}`}`}
-                          >
-                            {status}
-                          </button>
-                        );
-                      })}
-                    </div>
                     <button type="button" onClick={() => { if (window.confirm("Delete this vehicle?")) run(() => api.delete(`/admin/vehicles/${vehicle.id}`)); }} className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">Delete</button>
                   </div>
                 </Cell>
@@ -854,7 +844,7 @@ export default function Admin() {
           ))}
         </Table>}
 
-        {/* Vehicle and Tour Van reservation lists, including status updates. */}
+        {/* Admin Panel */}
         {activeSection === "bookings" && <>
         <div role="group" aria-label="Booking type" className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <button type="button" aria-pressed={bookingTab === "vehicle"} onClick={() => setBookingTab("vehicle")} className={`relative rounded-full px-4 py-2 text-sm font-semibold transition ${bookingTab === "vehicle" ? "bg-orange-600 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
@@ -888,7 +878,7 @@ export default function Admin() {
           ))}
         </Table>
 
-        {/* Tour Van booking table. */}
+        {/* Admin Panel */}
         <Table hidden={bookingTab !== "tour"} title="Tour van bookings" headers={["Name", "Email", "Phone", "Tour date", "Guests", "Route", "Deposit status", "Pick-up time", "Pick-up location", "Emergency contact", "Add-ons", "Total", "Notes", "Status / confirmation"]}>
           {data?.tour_bookings.map((booking) => {
             const payment = getTourPayment(booking);
@@ -925,7 +915,7 @@ export default function Admin() {
         </Table>
         </>}
 
-        {/* Customer/admin account directory and submitted reviews. */}
+        {/* Admin Panel */}
         {activeSection === "users" && <>
         <div role="group" aria-label="User account management category" className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
           <button type="button" aria-pressed={usersTab === "customers"} onClick={() => setUsersTab("customers")} className={`rounded-full px-4 py-2 text-sm font-semibold transition ${usersTab === "customers" ? "bg-orange-600 text-white shadow-sm" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
@@ -998,7 +988,8 @@ export default function Admin() {
                 ["Type", vehicleForm.type],
                 ["Category", vehicleForm.category],
                 ["Rate per day", vehicleForm.price_per_day],
-                ["Availability", vehicleForm.status],
+                ["Hub stock", vehicleForm.stock_count],
+                ["Availability", Number(vehicleForm.stock_count) === 0 ? "Unavailable" : Number(vehicleForm.stock_count) <= 3 ? "Limited" : "Available"],
               ].map(([label, value]) => (
                 <div key={label} className="flex items-start justify-between gap-4 px-4 py-2.5">
                   <dt className="shrink-0 text-slate-500">{label}</dt>

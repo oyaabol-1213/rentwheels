@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-/** The existing tables store prices as strings like "Php 3,200.00" / "PHP 5,800". */
+// Money
 class Money
 {
     public static function parse(?string $text): float

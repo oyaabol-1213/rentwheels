@@ -1,7 +1,7 @@
-// Frontend-only vehicle photos, specifications, and catalog category definitions.
-// The `vehicles` table stores name / type / category / price / status / image / details.
-// Spec chips and the photos of the original fleet were hard-coded in the old book.php,
-// so they live here, keyed by the vehicle name stored in the database.
+// Vehicle Catalog
+// Vehicle Catalog
+// Vehicle Catalog
+// Vehicle Catalog
 const img = (file) => encodeURI(`/needs/${file}`);
 
 export const VEHICLE_META = {
@@ -42,7 +42,7 @@ export function withMeta(vehicle) {
   };
 }
 
-// Category tabs on the Vehicles page (same order / hero photos as the PHP version).
+// Vehicle Catalog
 export const CATEGORY_TABS = [
   { key: "featured", label: "Featured", icon: "star.png", hero: "featured-Picsart-AiImageEnhancer.jpg", match: (v) => v.category === "Featured" },
   { key: "coupe", label: "Coupe", icon: "coupeicon.png", hero: "coupe-Picsart-AiImageEnhancer.jpg", match: (v) => v.category === "Coupe" },

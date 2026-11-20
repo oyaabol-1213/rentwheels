@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Auth;
 
 class EnsureAccount
 {
-    // Protect customer-only API routes from signed-out requests and unverified customers.
+    // Account Access
     public function handle(Request $request, Closure $next)
     {
         $account = Accounts::current();
@@ -19,8 +19,8 @@ class EnsureAccount
             return response()->json(['message' => 'Please log in first.'], 401);
         }
 
-        // Unverified customers never get a session (login/sign-up refuse to create one), but
-        // this keeps the rule enforced on the server even if one somehow exists.
+        // Account Access
+        // Account Access
         if ($account instanceof User && ! $account->hasVerifiedEmail()) {
             Auth::guard('web')->logout();
 

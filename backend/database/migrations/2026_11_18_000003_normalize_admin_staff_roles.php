@@ -16,7 +16,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Admin accounts intentionally remain Admin when rolling back; restoring a removed
-        // Super Admin designation would grant the legacy privilege unexpectedly.
+        // 2026_11_18_000003_normalize_admin_staff_roles
+        // 2026_11_18_000003_normalize_admin_staff_roles
     }
 };

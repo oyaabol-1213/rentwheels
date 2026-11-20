@@ -9,11 +9,7 @@ use Illuminate\Support\Str;
 
 class BookingPaymentService
 {
-    /**
-     * Create one payment summary per booking and a private access token for guest tour bookings.
-     *
-     * @return array{payment: BookingPayment, guest_token: ?string}
-     */
+    // Booking Payments
     public function initialize(Model $booking, string $type, bool $isGuest): array
     {
         $total = round(Money::parse((string) $booking->total_price), 2);
@@ -43,9 +39,7 @@ class BookingPaymentService
         return 'RW-'.now()->format('ymd').'-'.Str::upper(Str::random(8));
     }
 
-    /**
-     * @return list<float>
-     */
+    // Booking Payments
     public function allowedAmounts(BookingPayment $payment): array
     {
         $remaining = max(0, round((float) $payment->total_amount - (float) $payment->amount_paid, 2));

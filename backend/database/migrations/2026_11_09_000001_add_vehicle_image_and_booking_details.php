@@ -4,13 +4,13 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-// Adds: vehicle photo, and the extra details we now collect when a customer books.
-// Every column is nullable so old rows in the database keep working.
+// 2026_11_09_000001_add_vehicle_image_and_booking_details
+// 2026_11_09_000001_add_vehicle_image_and_booking_details
 return new class extends Migration
 {
     public function up(): void
     {
-        // Vehicle catalog photo and customer-provided vehicle rental details.
+        // 2026_11_09_000001_add_vehicle_image_and_booking_details
         Schema::table('vehicles', function (Blueprint $table) {
             if (! Schema::hasColumn('vehicles', 'image')) {
                 $table->string('image', 255)->nullable();
@@ -35,7 +35,7 @@ return new class extends Migration
             }
         });
 
-        // Tour pickup and emergency-contact details collected at reservation time.
+        // 2026_11_09_000001_add_vehicle_image_and_booking_details
         Schema::table('tour_bookings', function (Blueprint $table) {
             if (! Schema::hasColumn('tour_bookings', 'pickup_location')) {
                 $table->string('pickup_location', 200)->nullable();

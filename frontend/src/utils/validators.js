@@ -1,23 +1,23 @@
-// Small helpers used by the booking forms.
-// The same rules are checked again on the server (BookingController), so
-// these only give the customer quick feedback before they submit.
+// Validators
+// Validators
+// Validators
 
-/** Remove spaces, dashes and brackets: "0912 345-6789" -> "09123456789". */
+/* Validators */
 export function cleanPhone(value) {
   return String(value ?? "").replace(/[\s\-()]/g, "");
 }
 
-/** Philippine mobile number: 09XXXXXXXXX or +639XXXXXXXXX. */
+/* Validators */
 export function isValidPhone(value) {
   return /^(09|\+639)\d{9}$/.test(cleanPhone(value));
 }
 
-/** Driver's license number: letters, numbers, dashes and spaces (5 to 20 characters). */
+/* Validators */
 export function isValidLicense(value) {
   return /^[A-Za-z0-9\- ]{5,20}$/.test(String(value ?? "").trim());
 }
 
-/** Format a Philippine driver's license number as XXX-XX-XXXXXX while typing. */
+/* Validators */
 export function formatLicenseNumber(value) {
   const characters = String(value ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 11);
   if (characters.length <= 3) return characters;
@@ -25,7 +25,7 @@ export function formatLicenseNumber(value) {
   return `${characters.slice(0, 3)}-${characters.slice(3, 5)}-${characters.slice(5)}`;
 }
 
-/** "14:30" -> "2:30 PM" (used in the confirmation popup). */
+/* Validators */
 export function formatTime(value) {
   if (!value) return "";
   const [hourText, minute] = value.split(":");

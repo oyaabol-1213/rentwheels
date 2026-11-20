@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import { useAutoDismiss } from "../hooks.js";
+import { SkeletonBlock } from "../components/Skeleton.jsx";
 
 const statusClass = {
   Pending: "bg-amber-100 text-amber-800 ring-amber-200",
@@ -11,7 +12,7 @@ const statusClass = {
   Completed: "bg-sky-100 text-sky-800 ring-sky-200",
 };
 
-// "14:30" -> "2:30 PM"
+// My Bookings
 function formatTime(value) {
   if (!value) return "";
   const [hour, minute] = value.split(":").map(Number);
@@ -19,7 +20,7 @@ function formatTime(value) {
   return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
-// One small "label + value" line; hidden when the booking has no value (older bookings).
+// My Bookings
 function Detail({ label, value }) {
   if (!value) return null;
   return <div><span className="block text-xs uppercase tracking-[0.2em] text-slate-400">{label}</span>{value}</div>;
@@ -69,7 +70,7 @@ function formatDate(value) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-// Customer booking history with status display and pending-booking cancellation.
+// My Bookings
 export default function MyBookings() {
   const navigate = useNavigate();
   const { user, loading, logout } = useAuth();
@@ -199,10 +200,32 @@ export default function MyBookings() {
             <Link to="/admin" className="rw-btn mt-5 inline-flex rounded-full bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white">Go to Admin dashboard</Link>
           </section>
         ) : loadingBookings ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">Loading bookings…</div>
+          <div role="status" aria-label="Loading bookings" className="space-y-6">
+            <span className="sr-only">Loading bookings</span>
+            {[0, 1].map((section) => (
+              <section key={section} aria-hidden="true" className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-center justify-between">
+                  <SkeletonBlock className="h-6 w-40" />
+                  <SkeletonBlock className="h-6 w-20 rounded-full" />
+                </div>
+                <div className="space-y-4">
+                  {[0, 1].map((booking) => (
+                    <div key={booking} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 md:flex-row md:items-center md:justify-between">
+                      <div className="w-full space-y-3">
+                        <SkeletonBlock className="h-3 w-28" />
+                        <SkeletonBlock className="h-6 w-2/3" />
+                        <SkeletonBlock className="h-4 w-1/2" />
+                      </div>
+                      <SkeletonBlock className="h-8 w-28 rounded-full" />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
         ) : (
           <>
-            {/* Vehicle reservation history and cancellation controls. */}
+            {/* My Bookings */}
             <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-xl font-semibold text-slate-900">Vehicle bookings</h2>
@@ -262,7 +285,7 @@ export default function MyBookings() {
               )}
             </section>
 
-            {/* Tour reservation history and cancellation controls. */}
+            {/* My Bookings */}
             <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-xl font-semibold text-slate-900">Tour bookings</h2>

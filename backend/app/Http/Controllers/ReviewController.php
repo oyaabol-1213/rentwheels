@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ReviewController extends Controller
 {
-    // Public review listing and customer-only review submission.
-    // Return the newest reviews, capped to a safe page size.
+    // Reviews
+    // Reviews
     public function index(Request $request)
     {
         $limit = min(max((int) $request->query('limit', 6), 1), 50);
@@ -37,10 +37,10 @@ class ReviewController extends Controller
         ]);
     }
 
-    // Save a validated review under the signed-in customer's account.
+    // Reviews
     public function store(Request $request)
     {
-        // reviews.user_id has a foreign key to users, so only customers can review.
+        // Reviews
         if (Accounts::isAdmin(Accounts::current())) {
             return response()->json(['message' => "Admin accounts can't write reviews."], 403);
         }

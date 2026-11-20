@@ -6,17 +6,13 @@ use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
+    // App Service Provider
     public function register(): void
     {
-        //
+        // App Service Provider
     }
 
-    /**
-     * Bootstrap any application services.
-     */
+    // App Service Provider
     public function boot(): void
     {
     }

@@ -4,10 +4,10 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-// Create the table that stores short-lived password-reset verification tokens.
+// 2026_11_13_000001_create_password_reset_tokens_table
 return new class extends Migration
 {
-    // Add the token table only when it has not already been created.
+    // 2026_11_13_000001_create_password_reset_tokens_table
     public function up(): void
     {
         if (! Schema::hasTable('password_reset_tokens')) {
@@ -19,7 +19,7 @@ return new class extends Migration
         }
     }
 
-    // Remove the token table when this migration is rolled back.
+    // 2026_11_13_000001_create_password_reset_tokens_table
     public function down(): void
     {
         Schema::dropIfExists('password_reset_tokens');

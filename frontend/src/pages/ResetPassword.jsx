@@ -4,7 +4,7 @@ import api, { errorMessage } from "../api.js";
 import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 import PasswordInput from "../components/PasswordInput.jsx";
 
-// Set a new password using the short-lived token issued after code verification.
+// Password Reset
 export default function ResetPassword() {
   useDocumentTitle("Reset Password | RentWheels");
   const { state } = useLocation();
@@ -21,7 +21,7 @@ export default function ResetPassword() {
 
   if (!email || !token) return <Navigate to="/forgot-password" replace />;
 
-  // Submit and confirm the new password through the password-reset API.
+  // Password Reset
   async function submit(event) {
     event.preventDefault();
     setBusy(true);

@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Auth;
 
 class EnsureSuperAdmin
 {
-    // Restrict system management actions to full Admin accounts, never Staff.
+    // Super Admin Access
     public function handle(Request $request, Closure $next)
     {
         $admin = Auth::guard('admin')->user();

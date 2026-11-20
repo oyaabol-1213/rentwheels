@@ -1,28 +1,28 @@
 import { useEffect, useRef } from "react";
 import { backspaceInEmptyBox, OTP_LENGTH as LENGTH, pasteCode, typeIntoBox } from "../utils/otp.js";
 
-// Six single-digit boxes that behave like one code field:
-// typing moves forward, Backspace moves back, and pasting a full code fills every box.
-// `value` is the code typed so far (a string of up to 6 digits); `onChange` receives the new string.
-// Change `focusKey` to move the cursor back to the first empty box (used after an error or a resend).
+// OTP Input
+// OTP Input
+// OTP Input
+// OTP Input
 export default function OtpInput({ value, onChange, disabled = false, invalid = false, focusKey = 0 }) {
   const refs = useRef([]);
   const digits = Array.from({ length: LENGTH }, (_, index) => value[index] || "");
 
-  // React state only updates after an event handler finishes, but we move focus *inside* the handler.
-  // This ref always holds the newest code length so the focus rule below never uses a stale value.
+  // OTP Input
+  // OTP Input
   const lengthRef = useRef(value.length);
   lengthRef.current = value.length;
 
   useEffect(() => {
     refs.current[Math.min(value.length, LENGTH - 1)]?.focus();
-    // Only re-run when the parent asks for focus, not on every digit typed.
+    // OTP Input
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey]);
 
   const focusBox = (index) => refs.current[Math.max(0, Math.min(LENGTH - 1, index))]?.focus();
 
-  // Save the new code and (optionally) move the cursor.
+  // OTP Input
   function commit(next, focusIndex) {
     lengthRef.current = next.length;
     onChange(next);
@@ -55,7 +55,7 @@ export default function OtpInput({ value, onChange, disabled = false, invalid = 
     commit(pasted.next, pasted.focusIndex);
   }
 
-  // Boxes fill left to right: clicking a box past the end jumps to the first empty one.
+  // OTP Input
   function handleFocus(index, event) {
     if (index > lengthRef.current) focusBox(lengthRef.current);
     else event.target.select();

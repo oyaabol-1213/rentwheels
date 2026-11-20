@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
-// Shared booking confirmation and success dialogs for vehicle and tour requests.
-// Two popups shared by the vehicle rental form and the tour van form:
-//   1. ConfirmBookingModal  - "Please review your details. Are you sure?"
-//   2. BookingSuccessModal  - "Your request was sent" with the booking number.
+// Booking Dialogs
+// Booking Dialogs
+// Booking Dialogs
+// Booking Dialogs
 
 function DetailList({ rows }) {
   return (
@@ -22,7 +22,7 @@ function DetailList({ rows }) {
   );
 }
 
-// Shared dark backdrop. Clicking outside (or pressing Esc) closes it unless `locked` is true.
+// Booking Dialogs
 function Backdrop({ children, onClose, locked }) {
   useEffect(() => {
     const onKey = (event) => event.key === "Escape" && !locked && onClose();

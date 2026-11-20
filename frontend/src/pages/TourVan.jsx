@@ -5,6 +5,7 @@ import { useAuth } from "../AuthContext.jsx";
 import AvailabilityCalendar from "../components/AvailabilityCalendar.jsx";
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
+import { CalendarSkeleton, SkeletonBlock } from "../components/Skeleton.jsx";
 import { BookingSuccessModal, ConfirmBookingModal } from "../components/BookingModals.jsx";
 import PaymentMethodSelector from "../components/PaymentMethodSelector.jsx";
 import { ROUTE_OPTIONS, TOUR_ROUTES } from "../data/tourRoutes.js";
@@ -39,8 +40,8 @@ const CUSTOM_ROUTE_DISPLAY = {
   image: "featured-Picsart-AiImageEnhancer.jpg",
 };
 
-// Hero background that cross-fades between routes: the new photo is loaded first, then fades in
-// on top of the old one, so the section never flashes empty while a photo downloads.
+// Tour Van
+// Tour Van
 function RouteBackground({ src }) {
   const [shown, setShown] = useState(src); // photo on top
   const [behind, setBehind] = useState(null); // previous photo, kept underneath during the fade
@@ -77,7 +78,7 @@ function futureISO() {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-// Tour Van route browser, pricing/add-ons, and customer reservation form.
+// Tour Van
 export default function TourVan() {
   useDocumentTitle("Bicol Tourist Van | RentWheels");
   const { user, loading: authLoading, isLoggedIn, isAdmin, openLogin } = useAuth();
@@ -155,7 +156,7 @@ export default function TourVan() {
     return (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   }
 
-  // Step 1: check the form, then open the "Are you sure?" popup.
+  // Tour Van
   function submit(event) {
     event.preventDefault();
     setNotice(null);
@@ -188,7 +189,7 @@ export default function TourVan() {
     setConfirming(true);
   }
 
-  // The details shown in both popups ("Are you sure?" and "Request sent").
+  // Tour Van
   const addonLines = [];
   if (pickupIncluded) addonLines.push("Hotel or airport pickup");
   if (extraStops > 0) addonLines.push(`${extraStops} extra stop${extraStops > 1 ? "s" : ""}`);
@@ -204,7 +205,7 @@ export default function TourVan() {
     ["Add-ons", addonLines.join(", ")],
   ];
 
-  // Step 2: the customer pressed "Yes, send request".
+  // Tour Van
   async function sendBooking() {
     setSaving(true);
     setConfirmError("");
@@ -285,21 +286,23 @@ export default function TourVan() {
 
           <section id="booking" className="scroll-mt-24 rounded-3xl border border-slate-200 bg-white p-5 shadow-xl sm:p-7">
             {bookingLocked && (
-              <div
-                role={authLoading ? "status" : "alert"}
-                className={`mb-5 flex flex-col gap-3 rounded-2xl border px-4 py-4 sm:flex-row sm:items-center sm:justify-between ${
-                  authLoading ? "border-slate-200 bg-slate-50" : "border-orange-200 bg-orange-50"
-                }`}
-              >
-                <div>
-                  <p className={`font-bold ${authLoading ? "text-slate-800" : "text-orange-900"}`}>
-                    {authLoading ? "Checking your account…" : "Log in first to book a Tour Van"}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {authLoading ? "Please wait a moment." : "Sign in or create a customer account to send a booking request."}
-                  </p>
+              authLoading ? (
+                <div role="status" aria-label="Checking your account" className="mb-5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4">
+                  <span className="sr-only">Checking your account</span>
+                  <div aria-hidden="true" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="w-full space-y-2">
+                      <SkeletonBlock className="h-5 w-56" />
+                      <SkeletonBlock className="h-4 w-full max-w-md" />
+                    </div>
+                    <SkeletonBlock className="h-10 w-36 shrink-0 rounded-full" />
+                  </div>
                 </div>
-                {!authLoading && (
+              ) : (
+                <div role="alert" className="mb-5 flex flex-col gap-3 rounded-2xl border border-orange-200 bg-orange-50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="font-bold text-orange-900">Log in first to book a Tour Van</p>
+                    <p className="mt-1 text-sm text-slate-600">Sign in or create a customer account to send a booking request.</p>
+                  </div>
                   <button
                     type="button"
                     onClick={openLogin}
@@ -307,8 +310,8 @@ export default function TourVan() {
                   >
                     Log in or sign up
                   </button>
-                )}
-              </div>
+                </div>
+              )
             )}
 
             <div
@@ -361,7 +364,7 @@ export default function TourVan() {
                 </label>
               </div>
               {availabilityLoading ? (
-                <div className="rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Loading tour calendar…</div>
+                <CalendarSkeleton label="Loading tour availability" />
               ) : availabilityError ? (
                 <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{availabilityError}</p>
               ) : (

@@ -17,7 +17,7 @@ const TEAM = [
   { name: "Owen Joseph Baranquil", image: "man.jpg" },
 ];
 
-// Public About page: service descriptions, company information, and team.
+// About Page
 export default function About() {
   useDocumentTitle("About Us | RentWheels");
 

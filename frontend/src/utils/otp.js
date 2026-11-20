@@ -1,5 +1,5 @@
-// Pure string rules behind the 6-box OTP field, kept separate from React so they are easy to test.
-// The code is always one string of digits, filled from left to right.
+// OTP
+// OTP
 export const OTP_LENGTH = 6;
 
 const onlyDigits = (text) => String(text ?? "").replace(/\D/g, "");
@@ -11,12 +11,12 @@ const onlyDigits = (text) => String(text ?? "").replace(/\D/g, "");
 export function typeIntoBox(value, index, boxText) {
   const typed = onlyDigits(boxText);
 
-  // The digit was deleted: remove it and close the gap.
+  // OTP
   if (!typed) {
     return { next: value.slice(0, index) + value.slice(index + 1), focusIndex: undefined };
   }
 
-  // A filled box only takes the newest character; an empty box can take several (phone autofill).
+  // OTP
   const replacing = index < value.length;
   const incoming = replacing ? typed.slice(-1) : typed;
   const next = (value.slice(0, index) + incoming + value.slice(replacing ? index + 1 : index)).slice(0, OTP_LENGTH);
@@ -24,12 +24,12 @@ export function typeIntoBox(value, index, boxText) {
   return { next, focusIndex: Math.min(index + incoming.length, OTP_LENGTH - 1) };
 }
 
-/** Backspace in an EMPTY box: step back one box and erase the digit that was there. */
+/* OTP */
 export function backspaceInEmptyBox(value, index) {
   return { next: value.slice(0, index - 1), focusIndex: index - 1 };
 }
 
-/** Pasting text: keep the first 6 digits. Returns null when the clipboard has no digits at all. */
+/* OTP */
 export function pasteCode(text) {
   const next = onlyDigits(text).slice(0, OTP_LENGTH);
   if (!next) return null;

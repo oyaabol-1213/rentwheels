@@ -3,14 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\Vehicle;
-use App\Models\VehicleBooking;
+use App\Support\VehicleInventory;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class VehicleController extends Controller
 {
-    // Public fleet listing and vehicle rental availability endpoints.
-    // Return the fleet fields needed by the vehicle catalog.
+    // Vehicles
+    // Vehicles
     public function index()
     {
         return response()->json([
@@ -18,7 +18,7 @@ class VehicleController extends Controller
         ]);
     }
 
-    // Return active booking date ranges within the requested calendar window.
+    // Vehicles
     public function availability(Request $request, Vehicle $vehicle)
     {
         $data = $request->validate([
@@ -32,24 +32,18 @@ class VehicleController extends Controller
             return response()->json(['message' => 'Availability can only be requested for a 12-month period.'], 422);
         }
 
-        $bookings = VehicleBooking::query()
-            ->where(function ($query) use ($vehicle) {
-                $query->where('vehicle_id', $vehicle->id)
-                    ->orWhere(function ($legacy) use ($vehicle) {
-                        $legacy->whereNull('vehicle_id')->where('vehicle_name', $vehicle->name);
-                    });
-            })
-            ->where('status', '!=', 'Cancelled')
-            ->where('pickup_date', '<=', $to)
-            ->where('return_date', '>=', $from)
-            ->orderBy('pickup_date')
-            ->get(['pickup_date', 'return_date']);
+        $bookings = VehicleInventory::overlappingRanges(
+            $vehicle,
+            Carbon::parse($from),
+            Carbon::parse($to)
+        );
 
         return response()->json([
             'booked_ranges' => $bookings->map(fn ($booking) => [
-                'from' => $booking->pickup_date,
-                'to' => $booking->return_date,
+                'from' => Carbon::parse($booking->pickup_date)->toDateString(),
+                'to' => Carbon::parse($booking->return_date)->toDateString(),
             ]),
+            'stock_count' => $vehicle->stock_count,
         ]);
     }
 }

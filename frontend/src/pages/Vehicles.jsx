@@ -3,9 +3,10 @@ import { useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAuth } from "../AuthContext.jsx";
 import { useAutoDismiss } from "../hooks.js";
-import AvailabilityCalendar, { rangeHasBookedDate } from "../components/AvailabilityCalendar.jsx";
+import AvailabilityCalendar, { rangeAvailableStock, rangeHasBookedDate } from "../components/AvailabilityCalendar.jsx";
 import NavBar from "../components/NavBar.jsx";
 import Footer from "../components/Footer.jsx";
+import { CalendarSkeleton, SkeletonBlock } from "../components/Skeleton.jsx";
 import { BookingSuccessModal, ConfirmBookingModal } from "../components/BookingModals.jsx";
 import PaymentMethodSelector from "../components/PaymentMethodSelector.jsx";
 import { CATEGORY_TABS, needsUrl, withMeta } from "../data/vehicleCatalog.js";
@@ -13,10 +14,10 @@ import { formatDisplayDate, formatPeso, priceNumber, rentalDays, todayISO } from
 import { cleanPhone, formatLicenseNumber, formatTime, isValidLicense, isValidPhone } from "../utils/validators.js";
 import { useDocumentTitle } from "../hooks.js";
 
-// Quick suggestions for the pick-up location box (the customer can still type anything).
+// Vehicles Page
 const PICKUP_SUGGESTIONS = ["RentWheels Legazpi City Service Hub", "Bicol International Airport, Daraga"];
 
-// Colors for the status badge shown on each vehicle card.
+// Vehicles Page
 const STATUS_BADGE = {
   Available: "bg-emerald-500 text-white",
   Limited: "bg-amber-400 text-amber-950",
@@ -34,7 +35,7 @@ const futureISO = () => {
   return `${date.getFullYear()}-${month}-${day}`;
 };
 
-// Vehicle catalog, availability lookup, and customer vehicle reservation form.
+// Vehicles Page
 export default function Vehicles() {
   useDocumentTitle("Vehicles | RentWheels");
   const { user, isLoggedIn, isAdmin, openLogin } = useAuth();
@@ -89,7 +90,9 @@ export default function Vehicles() {
   const days = rentalDays(pickup, ret);
   const dailyRate = chosen ? priceNumber(chosen.price_per_day) : 0;
   const total = days * dailyRate;
-  const rangeUnavailable = rangeHasBookedDate(pickup, ret, bookedRanges);
+  const stockCount = Number(chosen?.stock_count ?? 1);
+  const availableForRange = rangeAvailableStock(stockCount, pickup, ret, bookedRanges);
+  const rangeUnavailable = rangeHasBookedDate(pickup, ret, bookedRanges, stockCount);
 
   async function openBooking(vehicle) {
     setNotice(null);
@@ -120,6 +123,7 @@ export default function Vehicles() {
         params: { from: todayISO(), to: futureISO() },
       });
       setBookedRanges(data.booked_ranges);
+      setChosen((current) => current?.id === vehicle.id ? { ...current, stock_count: data.stock_count } : current);
     } catch (err) {
       setAvailabilityError(errorMessage(err, "Could not load availability. Please try again."));
     } finally {
@@ -143,7 +147,7 @@ export default function Vehicles() {
     setRet(date);
   }
 
-  // Step 1: the form is checked, then the "Are you sure?" popup opens.
+  // Vehicles Page
   function submitBooking(event) {
     event.preventDefault();
     setFormError("");
@@ -179,10 +183,11 @@ export default function Vehicles() {
     setConfirming(true);
   }
 
-  // The details shown in the popups (same list for "Are you sure?" and "Request sent").
+  // Vehicles Page
   const summaryRows = chosen
     ? [
         ["Vehicle", chosen.name],
+        ["Available for selected dates", `${availableForRange} of ${stockCount}`],
         ["Daily rate", chosen.price_per_day],
         ["Name", name.trim()],
         ["Mobile number", cleanPhone(phone)],
@@ -196,7 +201,7 @@ export default function Vehicles() {
       ]
     : [];
 
-  // Step 2: the customer pressed "Yes, send request".
+  // Vehicles Page
   async function sendBooking() {
     setSaving(true);
     setConfirmError("");
@@ -237,7 +242,7 @@ export default function Vehicles() {
     <>
       <NavBar />
       <main>
-        {/* Fleet introduction and category filters. */}
+        {/* Vehicles Page */}
         <section className="relative flex min-h-[300px] items-center justify-center overflow-hidden px-4 py-20 text-center text-white sm:min-h-[380px]">
           <img className="absolute inset-0 h-full w-full object-cover" src={needsUrl(currentTab?.hero || "featured-Picsart-AiImageEnhancer.jpg")} alt="" aria-hidden="true" fetchpriority="high" decoding="async" />
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-slate-950/55 to-slate-950/25" />
@@ -271,7 +276,7 @@ export default function Vehicles() {
           </div>
         </section>
 
-        {/* Filtered fleet cards and links into a rental request. */}
+        {/* Vehicles Page */}
         <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -284,13 +289,33 @@ export default function Vehicles() {
           {notice && <div role="status" className={`mb-5 rounded-xl border px-4 py-3 text-sm ${notice.type === "error" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{notice.text}</div>}
 
           {loading ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-500">Loading vehicles…</div>
+            <div role="status" aria-label="Loading vehicles" className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              <span className="sr-only">Loading vehicles</span>
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} aria-hidden="true" className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+                  <SkeletonBlock className="h-56 rounded-none" />
+                  <div className="space-y-4 p-5">
+                    <SkeletonBlock className="h-3 w-2/5" />
+                    <SkeletonBlock className="h-6 w-3/4" />
+                    <div className="flex gap-2">
+                      <SkeletonBlock className="h-6 w-16 rounded-full" />
+                      <SkeletonBlock className="h-6 w-20 rounded-full" />
+                      <SkeletonBlock className="h-6 w-14 rounded-full" />
+                    </div>
+                    <div className="flex items-end justify-between border-t border-slate-100 pt-4">
+                      <SkeletonBlock className="h-8 w-28" />
+                      <SkeletonBlock className="h-10 w-24 rounded-full" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : !currentTab?.items.length ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-500">No vehicles in this category yet.</div>
           ) : (
             <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
               {currentTab.items.map((vehicle, index) => {
-                const unavailable = vehicle.status?.toLowerCase() === "unavailable";
+                const unavailable = Number(vehicle.stock_count ?? 1) <= 0;
                 return (
                   <article key={`${currentTab.key}-${vehicle.id}`} style={{ animationDelay: `${Math.min(index, 8) * 50}ms` }} className="rw-fade-up rw-lift group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
                     <div className="relative h-56 overflow-hidden bg-slate-100">
@@ -303,6 +328,7 @@ export default function Vehicles() {
                     <div className="p-5">
                       <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-600">{vehicle.type} · {vehicle.category}</p>
                       <h3 className="mt-2 text-xl font-bold text-slate-900">{vehicle.name}</h3>
+                      <p className="mt-2 text-sm font-medium text-slate-600">Hub stock: {vehicle.stock_count ?? 1}</p>
                       <div className="mt-4 flex flex-wrap gap-2">
                         {[vehicle.seats, ...vehicle.specs].map((spec) => <span key={spec} className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">{spec}</span>)}
                       </div>
@@ -321,7 +347,7 @@ export default function Vehicles() {
         </section>
       </main>
 
-      {/* Reservation details, rental-date calendar, and price estimate. */}
+      {/* Vehicles Page */}
       {chosen && (
         <div className="rw-fade-in fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4" onClick={(event) => event.target === event.currentTarget && !confirming && setChosen(null)}>
           <section role="dialog" aria-modal="true" aria-labelledby="booking-title" className="rw-pop my-auto w-full max-w-2xl rounded-3xl bg-white p-5 shadow-2xl sm:p-7">
@@ -330,6 +356,7 @@ export default function Vehicles() {
                 <p className="text-xs font-bold uppercase tracking-[0.25em] text-orange-600">Reservation request</p>
                 <h2 id="booking-title" className="mt-1 text-2xl font-bold text-slate-900">{chosen.name}</h2>
                 <p className="mt-1 text-sm text-slate-500">Daily rate: {chosen.price_per_day}</p>
+                <p className="mt-1 text-sm font-medium text-slate-600">Total hub stock: {stockCount}</p>
               </div>
               <button type="button" aria-label="Close booking dialog" onClick={() => setChosen(null)} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-xl text-slate-600 hover:bg-slate-200">×</button>
             </div>
@@ -378,15 +405,21 @@ export default function Vehicles() {
                   </div>
                 </div>
                 {availabilityLoading ? (
-                  <div className="rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Loading availability…</div>
+                  <CalendarSkeleton label="Loading vehicle availability" />
                 ) : availabilityError ? (
                   <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{availabilityError}</p>
                 ) : (
-                  <AvailabilityCalendar selectedDate={dateMode === "pickup" ? pickup : ret} onSelect={chooseCalendarDate} bookedRanges={bookedRanges} maxDate={futureISO()} />
+                  <AvailabilityCalendar selectedDate={dateMode === "pickup" ? pickup : ret} onSelect={chooseCalendarDate} bookedRanges={bookedRanges} stockCount={stockCount} maxDate={futureISO()} />
                 )}
               </div>
 
-              {rangeUnavailable && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">The selected rental period includes dates that are already booked.</p>}
+              {pickup && ret && !availabilityLoading && !availabilityError && (
+                <p role={rangeUnavailable ? "alert" : "status"} className={`rounded-xl px-4 py-3 text-sm ${rangeUnavailable ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"}`}>
+                  {rangeUnavailable
+                    ? "No vehicles are available for the full selected rental period."
+                    : `${availableForRange} of ${stockCount} vehicles available for the full selected rental period.`}
+                </p>
+              )}
 
               <div className="grid gap-3 rounded-2xl bg-slate-50 p-4 sm:grid-cols-3">
                 <div><span className="block text-xs uppercase tracking-wide text-slate-500">Rental period</span><strong className="mt-1 block text-sm text-slate-900">{pickup && ret ? `${formatDisplayDate(pickup)} – ${formatDisplayDate(ret)}` : "Select dates"}</strong></div>

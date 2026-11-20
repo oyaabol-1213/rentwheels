@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-/** Existing `users` table (customers). */
+// Users
 class User extends Authenticatable
 {
     use Notifiable;
@@ -17,12 +17,12 @@ class User extends Authenticatable
     protected $hidden = ['password'];
     protected $casts = ['email_verified_at' => 'datetime'];
 
-    /** True once the customer has entered the emailed OTP (existing accounts were backfilled as verified). */
+    // Users
     public function hasVerifiedEmail(): bool
     {
         return $this->email_verified_at !== null;
     }
 
-    // Table has no remember_token column
+    // Users
     public function getRememberTokenName() { return ''; }
 }

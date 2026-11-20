@@ -8,7 +8,7 @@ import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 const PENDING_KEY = "rw_pending_verification_email";
 const RESEND_SECONDS = 60;
 
-// Remember only the email (never the code) so a page refresh does not lose the verification screen.
+// Email Verification
 function readPendingEmail() {
   try {
     return sessionStorage.getItem(PENDING_KEY) || "";
@@ -20,18 +20,18 @@ function savePendingEmail(email) {
   try {
     sessionStorage.setItem(PENDING_KEY, email);
   } catch {
-    /* storage can be blocked; the screen still works for this visit */
+    /* Email Verification */
   }
 }
 function clearPendingEmail() {
   try {
     sessionStorage.removeItem(PENDING_KEY);
   } catch {
-    /* nothing to clear */
+    /* Email Verification */
   }
 }
 
-// Email verification page: enter the 6-digit code sent after sign-up (or after a blocked login).
+// Email Verification
 export default function VerifyEmail() {
   useDocumentTitle("Verify Email | RentWheels");
   const { state } = useLocation();
@@ -54,14 +54,14 @@ export default function VerifyEmail() {
     if (state?.email) savePendingEmail(state.email);
   }, [state]);
 
-  // Tick the resend countdown down once per second.
+  // Email Verification
   useEffect(() => {
     if (resendSeconds <= 0) return undefined;
     const timer = setTimeout(() => setResendSeconds((seconds) => seconds - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendSeconds]);
 
-  // After a successful verification, show the success message briefly and then go home (already signed in).
+  // Email Verification
   useEffect(() => {
     if (!verified) return undefined;
     const timer = setTimeout(() => navigate("/", { replace: true }), 1800);
@@ -70,7 +70,7 @@ export default function VerifyEmail() {
 
   if (!email) return <Navigate to="/" replace />;
 
-  // Send the code to the server, which is the only place that decides whether it is correct.
+  // Email Verification
   async function verify(event) {
     event.preventDefault();
     if (code.length !== 6 || busy) return;
@@ -91,7 +91,7 @@ export default function VerifyEmail() {
     }
   }
 
-  // Ask for a new code; the previous one stops working immediately.
+  // Email Verification
   async function resend() {
     if (resendSeconds > 0 || resending) return;
     setResending(true);

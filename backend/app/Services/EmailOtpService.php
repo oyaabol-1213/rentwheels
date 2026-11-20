@@ -10,10 +10,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 
-/**
- * All the rules for emailed one-time codes live here so the controller stays small:
- * hashing, 5-minute expiry, 5 attempts per code, resend cooldown and "old code dies on resend".
- */
+// Email OTP
 class EmailOtpService
 {
     public const PURPOSE_REGISTRATION = 'registration';
@@ -23,19 +20,19 @@ class EmailOtpService
     public const RESEND_COOLDOWN_SECONDS = 60;
     public const MAX_SENDS_PER_HOUR = 5;
 
-    // Results of issue()
+    // Email OTP
     public const SENT = 'sent';
     public const COOLDOWN = 'cooldown'; // a code was sent less than 60 seconds ago, so nothing new was sent
     public const LIMITED = 'limited';   // too many codes requested for this email this hour
     public const FAILED = 'failed';     // the email server rejected or could not send the message
 
-    // Results of verify()
+    // Email OTP
     public const VERIFIED = 'verified';
     public const INVALID = 'invalid';   // wrong digits, or there is no active code for this email
     public const EXPIRED = 'expired';
     public const LOCKED = 'locked';     // 5 wrong attempts used up, a new code is needed
 
-    /** Create a fresh code for the user, invalidate older ones, and email it. Returns one of the issue results. */
+    // Email OTP
     public function issue(User $user, string $purpose = self::PURPOSE_REGISTRATION): string
     {
         $email = strtolower(trim($user->email));
@@ -52,7 +49,7 @@ class EmailOtpService
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
         $otp = DB::transaction(function () use ($user, $email, $purpose, $code) {
-            // Any earlier unused code stops working the moment a new one exists.
+            // Email OTP
             EmailOtp::where('email', $email)->where('purpose', $purpose)->whereNull('verified_at')->delete();
 
             return EmailOtp::create([
@@ -68,8 +65,8 @@ class EmailOtpService
         try {
             $user->notify(new EmailVerificationCode($code, self::TTL_MINUTES));
         } catch (\Throwable $e) {
-            // The code was never delivered, so drop it and let the person try again right away.
-            // Only the exception class and user id are logged, never the code.
+            // Email OTP
+            // Email OTP
             $otp->delete();
             Log::error('Verification email could not be sent.', [
                 'user_id' => $user->id,
@@ -84,12 +81,7 @@ class EmailOtpService
         return self::SENT;
     }
 
-    /**
-     * Check a submitted code. Runs in one transaction with a row lock, so two requests at the same
-     * time cannot both use the same code or skip the attempt counter.
-     *
-     * @return array{status: string, attempts_left: int|null, user: User|null}
-     */
+    // Email OTP
     public function verify(string $email, string $code, string $purpose = self::PURPOSE_REGISTRATION): array
     {
         $email = strtolower(trim($email));
@@ -119,7 +111,7 @@ class EmailOtpService
                 return ['status' => $left === 0 ? self::LOCKED : self::INVALID, 'attempts_left' => $left, 'user' => null];
             }
 
-            // Correct code: burn it so it can never be used again, and mark the account verified.
+            // Email OTP
             $otp->forceFill(['verified_at' => now()])->save();
 
             $user = null;

@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
-/** Existing `admin_accounts` table (role: admin | staff). */
+// Admin Account
 class AdminAccount extends Authenticatable
 {
     protected $table = 'admin_accounts';

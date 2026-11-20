@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** Tour Van reservation records and their customer relationship. */
+// Tour Booking
 class TourBooking extends Model
 {
     protected $table = 'tour_bookings';

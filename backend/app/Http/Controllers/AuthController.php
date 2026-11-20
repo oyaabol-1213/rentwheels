@@ -22,8 +22,8 @@ class AuthController extends Controller
     {
     }
 
-    // Session restoration and customer/admin authentication endpoints.
-    // Restore the account currently authenticated by either session guard.
+    // Authentication
+    // Authentication
     public function me()
     {
         $account = Accounts::current();
@@ -34,8 +34,8 @@ class AuthController extends Controller
         return response()->json(['user' => $account ? Accounts::payload($account) : null]);
     }
 
-    /** Same lookup order as the old login.php: admin_accounts first, then users. */
-    // Start the matching customer or admin session after checking the password.
+    // Authentication
+    // Authentication
     public function login(Request $request)
     {
         $data = $request->validate([
@@ -59,8 +59,8 @@ class AuthController extends Controller
                 return response()->json(['message' => 'Incorrect password'], 422);
             }
 
-            // Right password, but the customer never verified their email: no session is created.
-            // A fresh code is sent (best effort; the verify page also has a Resend button).
+            // Authentication
+            // Authentication
             if ($source['guard'] === 'web' && ! $account->hasVerifiedEmail()) {
                 $this->otps->issue($account);
 
@@ -81,8 +81,8 @@ class AuthController extends Controller
         return response()->json(['message' => 'Email not found'], 422);
     }
 
-    // Create (or refresh) an UNVERIFIED customer account and email a 6-digit code.
-    // No session is started here: the customer must verify the code first.
+    // Authentication
+    // Authentication
     public function signup(Request $request)
     {
         if ($request->filled('email')) {
@@ -107,8 +107,8 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => 'Email already exists']);
         }
 
-        // An UNVERIFIED account with this email means nobody has proven they own the address yet,
-        // so this sign-up takes it over instead of locking the real owner out of their own email.
+        // Authentication
+        // Authentication
         $user = DB::transaction(function () use ($existing, $data, $email) {
             $fields = [
                 'name' => trim($data['name']),
@@ -145,7 +145,7 @@ class AuthController extends Controller
         ], 201);
     }
 
-    // Check the emailed sign-up code. On success the account becomes verified and the customer is signed in.
+    // Authentication
     public function verifyEmailOtp(Request $request)
     {
         $data = $request->validate([
@@ -184,8 +184,8 @@ class AuthController extends Controller
         };
     }
 
-    // Send a new sign-up code (the old one stops working). The answer is the same whether or not the
-    // email exists, so this endpoint cannot be used to find out who has an account.
+    // Authentication
+    // Authentication
     public function resendEmailOtp(Request $request)
     {
         $data = $request->validate([
@@ -210,7 +210,7 @@ class AuthController extends Controller
         ]);
     }
 
-    // Send a short-lived reset code without revealing whether an email is registered.
+    // Authentication
     public function sendPasswordResetCode(Request $request)
     {
         $data = $request->validate([
@@ -236,7 +236,7 @@ class AuthController extends Controller
         ]);
     }
 
-    // Verify the email code and exchange it for a temporary password-reset token.
+    // Authentication
     public function verifyPasswordResetCode(Request $request)
     {
         $data = $request->validate([
@@ -287,7 +287,7 @@ class AuthController extends Controller
         return response()->json(['reset_token' => $resetToken]);
     }
 
-    // Change the password once and invalidate the verified reset token.
+    // Authentication
     public function resetPassword(Request $request)
     {
         $data = $request->validate([
@@ -332,13 +332,13 @@ class AuthController extends Controller
         return response()->json(['message' => 'Your password has been reset.']);
     }
 
-    // Create a stable, non-plaintext key for limiting verification attempts per email.
+    // Authentication
     private function passwordResetCodeRateLimitKey(string $email): string
     {
         return 'password-reset-code:'.hash('sha256', $email);
     }
 
-    // Clear both account guards and invalidate the current session.
+    // Authentication
     public function logout(Request $request)
     {
         $this->signOutEverywhere();
@@ -348,7 +348,7 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out']);
     }
 
-    // Ensure only one account guard remains signed in for the current session.
+    // Authentication
     private function signOutEverywhere(): void
     {
         Auth::guard('admin')->logout();

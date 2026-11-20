@@ -29,7 +29,7 @@ class BookingAvailabilityTest extends TestCase
             $table->string('password');
             $table->string('phone')->nullable();
             $table->string('profile_image')->nullable();
-            // Existing tests act as already-verified customers (new sign-ups are what start unverified).
+            // Booking Availability Test
             $table->timestamp('email_verified_at')->nullable()->useCurrent();
             $table->timestamp('created_at')->nullable();
         });
@@ -100,9 +100,11 @@ class BookingAvailabilityTest extends TestCase
 
         $paymentsMigration = require database_path('migrations/2026_11_18_000002_create_manual_booking_payments.php');
         $paymentsMigration->up();
+        $stockMigration = require database_path('migrations/2026_11_20_000002_add_vehicle_stock.php');
+        $stockMigration->up();
     }
 
-    /** The extra details every tour request now needs. */
+    // Booking Availability Test
     private function tourDetails(): array
     {
         return [
@@ -127,6 +129,7 @@ class BookingAvailabilityTest extends TestCase
             'category' => 'Test',
             'price_per_day' => 'Php 1,000.00',
             'status' => 'Available',
+            'stock_count' => 1,
         ]);
         $start = Carbon::tomorrow()->addDays(10)->toDateString();
         $end = Carbon::parse($start)->addDays(2)->toDateString();
@@ -158,9 +161,58 @@ class BookingAvailabilityTest extends TestCase
                 'agreed_to_policies' => '1',
             ])
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'This vehicle is already booked for part of the selected dates.');
+            ->assertJsonPath('message', 'No vehicles are available for part of the selected dates.');
 
         $this->assertSame(1, DB::table('vehicle_bookings')->count());
+    }
+
+    public function test_vehicle_booking_allows_overlaps_until_stock_is_reserved(): void
+    {
+        $customer = User::create([
+            'name' => 'Test Customer',
+            'email' => 'capacity@example.test',
+            'password' => 'password',
+        ]);
+        $customer->forceFill(['email_verified_at' => now()])->save();
+        $vehicle = Vehicle::create([
+            'name' => 'Two Stock Car',
+            'type' => 'Car',
+            'category' => 'Test',
+            'price_per_day' => 'Php 1,000.00',
+            'status' => 'Limited',
+            'stock_count' => 2,
+        ]);
+        $start = Carbon::tomorrow()->addDays(10)->toDateString();
+        $end = Carbon::parse($start)->addDay()->toDateString();
+        VehicleBooking::create([
+            'user_id' => $customer->id,
+            'vehicle_id' => $vehicle->id,
+            'customer_name' => $customer->name,
+            'vehicle_name' => $vehicle->name,
+            'vehicle_price' => $vehicle->price_per_day,
+            'pickup_date' => $start,
+            'return_date' => $end,
+            'rental_days' => 2,
+            'total_price' => 'Php 2,000.00',
+            'status' => 'Pending',
+        ]);
+        $payload = [
+            'customer_name' => $customer->name,
+            'vehicle_id' => $vehicle->id,
+            'pickup_date' => $start,
+            'return_date' => $end,
+            'phone' => '09123456789',
+            'license_number' => 'N01-23-456789',
+            'pickup_time' => '09:00',
+            'pickup_location' => 'Legazpi Airport',
+            'payment_method' => 'GCash',
+            'agreed_to_policies' => '1',
+        ];
+
+        $this->actingAs($customer, 'web')->postJson('/api/vehicle-bookings', $payload)->assertCreated();
+        $this->postJson('/api/vehicle-bookings', $payload)
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'No vehicles are available for part of the selected dates.');
     }
 
     public function test_tour_booking_calculates_selected_addons_on_the_server(): void
@@ -262,6 +314,7 @@ class BookingAvailabilityTest extends TestCase
             'category' => 'Test',
             'price_per_day' => 'Php 1,000.00',
             'status' => 'Available',
+            'stock_count' => 1,
         ]);
         $start = Carbon::tomorrow()->addDays(10)->toDateString();
         $end = Carbon::parse($start)->addDay()->toDateString();
@@ -285,7 +338,8 @@ class BookingAvailabilityTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'booked_ranges')
             ->assertJsonPath('booked_ranges.0.from', $start)
-            ->assertJsonPath('booked_ranges.0.to', $end);
+            ->assertJsonPath('booked_ranges.0.to', $end)
+            ->assertJsonPath('stock_count', 1);
     }
 
     public function test_admin_cannot_confirm_an_overlapping_vehicle_booking(): void
@@ -301,6 +355,7 @@ class BookingAvailabilityTest extends TestCase
             'category' => 'Test',
             'price_per_day' => 'Php 1,000.00',
             'status' => 'Available',
+            'stock_count' => 1,
         ]);
         $start = Carbon::tomorrow()->addDays(10)->toDateString();
         $end = Carbon::parse($start)->addDay()->toDateString();

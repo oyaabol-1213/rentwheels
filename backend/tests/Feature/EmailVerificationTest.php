@@ -14,10 +14,10 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
-/** Sign-up email OTP: unverified accounts, code rules (hash, expiry, attempts, resend) and login gating. */
+// Email Verification Test
 class EmailVerificationTest extends TestCase
 {
-    /** The migration class is loaded once per process (requiring the same file twice would redeclare it). */
+    // Email Verification Test
     private static $migration;
 
     protected function setUp(): void
@@ -28,7 +28,7 @@ class EmailVerificationTest extends TestCase
             Schema::dropIfExists($table);
         }
 
-        // The tables as they exist in vehicle_rentals.sql BEFORE this feature (no email_verified_at yet).
+        // Email Verification Test
         Schema::create('users', function (Blueprint $table) {
             $table->increments('id');
             $table->string('name');
@@ -50,7 +50,7 @@ class EmailVerificationTest extends TestCase
             $table->timestamp('created_at')->nullable();
         });
 
-        // Run the REAL migration, so these tests also prove it builds the structure the code expects.
+        // Email Verification Test
         $this->migration()->up();
 
         Notification::fake();
@@ -76,7 +76,7 @@ class EmailVerificationTest extends TestCase
         return $this->postJson('/api/verify-email-otp', ['email' => $email, 'code' => $code]);
     }
 
-    /** The newest code emailed to this user (read from the faked notification, never from an API response). */
+    // Email Verification Test
     private function lastCode(User $user): string
     {
         $code = null;
@@ -94,7 +94,7 @@ class EmailVerificationTest extends TestCase
         return $real === '000000' ? '111111' : '000000';
     }
 
-    /** Sign up and return [user, code], the starting point of most tests. */
+    // Email Verification Test
     private function registered(): array
     {
         $this->signup()->assertCreated();
@@ -103,7 +103,7 @@ class EmailVerificationTest extends TestCase
         return [$user, $this->lastCode($user)];
     }
 
-    // 1. Successful registration -------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_signup_creates_an_unverified_account_and_emails_a_hashed_otp(): void
     {
@@ -144,7 +144,7 @@ class EmailVerificationTest extends TestCase
         $this->assertAuthenticated('web');
     }
 
-    // 2. Existing email ----------------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_signup_is_rejected_when_a_verified_account_already_uses_the_email(): void
     {
@@ -155,7 +155,7 @@ class EmailVerificationTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'Email already exists');
 
-        // Same email in different letter case is still the same email.
+        // Email Verification Test
         $this->signup(['email' => 'TAKEN@example.test'])
             ->assertStatus(422)
             ->assertJsonPath('errors.email.0', 'Email already exists');
@@ -179,7 +179,7 @@ class EmailVerificationTest extends TestCase
         Notification::assertSentToTimes($user, EmailVerificationCode::class, 2);
     }
 
-    // 3-6. Invalid / expired / too many attempts / reuse ------------------------------------------
+    // Email Verification Test
 
     public function test_wrong_otp_is_rejected_and_the_attempt_is_counted(): void
     {
@@ -244,7 +244,7 @@ class EmailVerificationTest extends TestCase
         $this->assertGuest('web');
     }
 
-    // 6. Resend ------------------------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_resend_issues_a_new_code_and_the_previous_one_stops_working(): void
     {
@@ -282,7 +282,7 @@ class EmailVerificationTest extends TestCase
         Notification::assertNothingSent();
     }
 
-    // 10-11. Login gating --------------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_unverified_customer_cannot_log_in_until_the_email_is_verified(): void
     {
@@ -330,7 +330,7 @@ class EmailVerificationTest extends TestCase
             ->assertJsonPath('user', null);
     }
 
-    // 12. Email delivery failure -------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_email_delivery_failure_returns_503_and_leaves_no_usable_code(): void
     {
@@ -353,11 +353,11 @@ class EmailVerificationTest extends TestCase
         $this->assertGuest('web');
     }
 
-    // Migration ------------------------------------------------------------------------------------
+    // Email Verification Test
 
     public function test_migration_marks_customers_who_signed_up_before_this_feature_as_verified(): void
     {
-        // Put the database back to the "before" state, then add a customer who already exists.
+        // Email Verification Test
         Schema::dropIfExists('email_otps');
         Schema::table('users', function (Blueprint $table) {
             $table->dropColumn('email_verified_at');

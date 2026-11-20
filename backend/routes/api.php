@@ -9,9 +9,9 @@ use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\VehicleController;
 use Illuminate\Support\Facades\Route;
 
-// "web" gives us session cookies + CSRF (XSRF-TOKEN cookie) for the React SPA.
+// API
 Route::middleware('web')->group(function () {
-    // Session / identity
+    // API
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('/signup', [AuthController::class, 'signup'])->middleware('throttle:10,1');
@@ -22,7 +22,7 @@ Route::middleware('web')->group(function () {
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // Public fleet, vehicle availability, reviews, and payment endpoints.
+    // API
     Route::get('/vehicles', [VehicleController::class, 'index']);
     Route::get('/vehicles/{vehicle}/availability', [VehicleController::class, 'availability']);
     Route::get('/reviews', [ReviewController::class, 'index']);
@@ -31,7 +31,7 @@ Route::middleware('web')->group(function () {
 
     Route::get('/tour-bookings/availability', [BookingController::class, 'tourAvailability']);
 
-    // Customer account, profile, review, and booking endpoints.
+    // API
     Route::middleware('account')->group(function () {
         Route::get('/my-bookings', [BookingController::class, 'myBookings']);
         Route::post('/vehicle-bookings', [BookingController::class, 'storeVehicle']);
@@ -43,7 +43,7 @@ Route::middleware('web')->group(function () {
         Route::post('/profile/password', [ProfileController::class, 'password']);
     });
 
-    // Admin area
+    // API
     Route::prefix('admin')->middleware('admin')->group(function () {
         Route::get('/dashboard', [AdminController::class, 'dashboard']);
         Route::patch('/vehicle-bookings/{booking}/status', [AdminController::class, 'updateVehicleBookingStatus']);
@@ -65,6 +65,7 @@ Route::middleware('web')->group(function () {
             Route::delete('/admins/{admin}', [AdminController::class, 'destroyAdmin']);
             Route::patch('/admins/{admin}/role', [AdminController::class, 'updateAdminRole']);
             Route::post('/vehicles', [AdminController::class, 'storeVehicle']);
+            Route::patch('/vehicles/{vehicle}/stock', [AdminController::class, 'updateVehicleStock']);
             Route::patch('/vehicles/{vehicle}/status', [AdminController::class, 'updateVehicleStatus']);
             Route::delete('/vehicles/{vehicle}', [AdminController::class, 'destroyVehicle']);
         });

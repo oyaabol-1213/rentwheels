@@ -36,7 +36,7 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             $table->string('password');
             $table->string('phone')->nullable();
             $table->string('profile_image')->nullable();
-            // Existing tests act as already-verified customers (new sign-ups are what start unverified).
+            // Vehicle Management Test
             $table->timestamp('email_verified_at')->nullable()->useCurrent();
             $table->timestamp('created_at')->nullable();
         });
@@ -123,18 +123,20 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         $paymentsMigration->up();
         $inspectionMigration = require database_path('migrations/2026_11_20_000001_create_vehicle_booking_inspections.php');
         $inspectionMigration->up();
+        $stockMigration = require database_path('migrations/2026_11_20_000002_add_vehicle_stock.php');
+        $stockMigration->up();
     }
 
     protected function tearDown(): void
     {
-        // Delete only the photos these tests uploaded (never the real ones in the folder).
+        // Vehicle Management Test
         foreach (Vehicle::whereNotNull('image')->pluck('image') as $image) {
             File::delete(public_path($image));
         }
         parent::tearDown();
     }
 
-    /** A tiny real PNG, so the tests do not need the GD extension. */
+    // Vehicle Management Test
     private function fakePhoto(string $name): UploadedFile
     {
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
@@ -168,6 +170,11 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         return Vehicle::create([
             'name' => 'Test Car', 'type' => 'Car', 'category' => 'Test',
             'price_per_day' => 'Php 1,000.00', 'status' => $status,
+            'stock_count' => match ($status) {
+                'Unavailable' => 0,
+                'Limited' => 3,
+                default => 4,
+            },
         ]);
     }
 
@@ -188,7 +195,7 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         ], $overrides);
     }
 
-    // ---- Add vehicles, optional photos, and catalog details ----
+    // Vehicle Management Test
 
     public function test_super_admin_can_add_a_vehicle_with_a_photo(): void
     {
@@ -199,6 +206,7 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
                 'category' => 'Sedan',
                 'price_per_day' => '2400',
                 'status' => 'Limited',
+                'stock_count' => 3,
                 'image' => $this->fakePhoto('vios.png'),
             ], ['Accept' => 'application/json'])
             ->assertCreated();
@@ -216,13 +224,16 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->postJson('/api/admin/vehicles', [
                 'name' => 'Yamaha Sniper', 'type' => 'Bike', 'category' => 'Bikes', 'price_per_day' => 'Php 900.00',
                 'details' => '2 seats | Gasoline, 150cc, 6-Speed, Underbone',
+                'stock_count' => 10,
             ])->assertCreated();
 
         $this->assertNull(Vehicle::first()->image);
         $this->assertSame('Available', Vehicle::first()->status);
+        $this->assertSame(10, Vehicle::first()->stock_count);
         $this->assertSame('2 seats | Gasoline, 150cc, 6-Speed, Underbone', Vehicle::first()->details);
         $this->getJson('/api/vehicles')
             ->assertOk()
+            ->assertJsonPath('vehicles.0.stock_count', 10)
             ->assertJsonPath('vehicles.0.details', '2 seats | Gasoline, 150cc, 6-Speed, Underbone');
     }
 
@@ -255,7 +266,7 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         $this->assertFileDoesNotExist($path);
     }
 
-    // ---- Set vehicle status ----
+    // Vehicle Management Test
 
     public function test_super_admin_can_set_vehicle_status(): void
     {
@@ -266,6 +277,27 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             $this->patchJson('/api/admin/vehicles/' . $vehicle->id . '/status', ['status' => $status])->assertOk();
             $this->assertSame($status, $vehicle->fresh()->status);
         }
+    }
+
+    public function test_super_admin_can_update_stock_and_status_is_derived(): void
+    {
+        $vehicle = $this->car();
+
+        $this->actingAs($this->superAdmin(), 'admin')
+            ->patchJson('/api/admin/vehicles/'.$vehicle->id.'/stock', ['stock_count' => 3])
+            ->assertOk()
+            ->assertJsonPath('stock_count', 3)
+            ->assertJsonPath('status', 'Limited');
+
+        $this->assertSame(3, $vehicle->fresh()->stock_count);
+        $this->assertSame('Limited', $vehicle->fresh()->status);
+
+        $this->patchJson('/api/admin/vehicles/'.$vehicle->id.'/stock', ['stock_count' => 0])
+            ->assertOk()
+            ->assertJsonPath('status', 'Unavailable');
+
+        $this->assertSame(0, $vehicle->fresh()->stock_count);
+        $this->assertSame('Unavailable', $vehicle->fresh()->status);
     }
 
     public function test_invalid_status_is_rejected_and_normal_admin_is_blocked(): void
@@ -294,11 +326,11 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonPath('message', 'This vehicle is currently unavailable.');
 
-        $limited = Vehicle::create(['name' => 'Limited Car', 'type' => 'Car', 'category' => 'Test', 'price_per_day' => 'Php 1,000.00', 'status' => 'Limited']);
+        $limited = Vehicle::create(['name' => 'Limited Car', 'type' => 'Car', 'category' => 'Test', 'price_per_day' => 'Php 1,000.00', 'status' => 'Limited', 'stock_count' => 3]);
         $this->postJson('/api/vehicle-bookings', $this->rentalPayload($limited))->assertCreated();
     }
 
-    // ---- Rent booking details ----
+    // Vehicle Management Test
 
     public function test_rental_booking_saves_the_extra_details(): void
     {
@@ -650,13 +682,14 @@ class VehicleManagementAndBookingDetailsTest extends TestCase
         $this->assertDatabaseHas('admin_audit_logs', ['action' => 'review_status_changed']);
     }
 
-    // ---- Tour booking details ----
+    // Vehicle Management Test
 
     private function tourVan(): Vehicle
     {
         return Vehicle::create([
             'name' => 'Tourist Van with Driver', 'type' => 'Tour Van', 'category' => 'Bicol Tours',
             'price_per_day' => 'PHP 5,800', 'status' => 'Available',
+            'stock_count' => 1,
         ]);
     }
 

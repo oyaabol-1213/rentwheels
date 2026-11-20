@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 
-// Fade page content into view as it enters the viewport.
-// Wraps a block and fades it in (slides up a little) the first time it scrolls into view.
-// Use the `delay` prop (milliseconds) to make a row of cards appear one after another.
+// Reveal
+// Reveal
+// Reveal
 export default function Reveal({ children, delay = 0, className = "" }) {
   const ref = useRef(null);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     const element = ref.current;
-    // Very old browsers do not have IntersectionObserver, so just show the content.
+    // Reveal
     if (!element || !("IntersectionObserver" in window)) {
       setVisible(true);
       return undefined;

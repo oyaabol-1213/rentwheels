@@ -17,7 +17,7 @@ export default function ThemeToggle() {
     try {
       window.localStorage.setItem("rentwheels-theme", dark ? "dark" : "light");
     } catch {
-      // The current page still uses the selected theme when storage is unavailable.
+      // Theme
     }
   }, [dark]);
 

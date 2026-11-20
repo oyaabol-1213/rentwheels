@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Hash;
 
 class ProfileController extends Controller
 {
-    // Update the signed-in account's profile details and optional photo.
+    // Profile
     public function update(Request $request)
     {
         $account = Accounts::current();
@@ -39,7 +39,7 @@ class ProfileController extends Controller
         return response()->json(['user' => Accounts::payload($account)]);
     }
 
-    // Verify the current password before saving a replacement.
+    // Profile
     public function password(Request $request)
     {
         $account = Accounts::current();

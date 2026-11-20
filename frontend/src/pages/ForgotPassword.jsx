@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api, { errorMessage } from "../api.js";
 import { useAutoDismiss, useDocumentTitle } from "../hooks.js";
 
-// Password recovery page: request a code, verify it, and pass the reset token onward.
+// Password Reset
 export default function ForgotPassword() {
   useDocumentTitle("Forgot Password | RentWheels");
   const navigate = useNavigate();
@@ -23,7 +23,7 @@ export default function ForgotPassword() {
     return () => clearTimeout(timer);
   }, [resendSeconds]);
 
-  // Request or resend the email verification code.
+  // Password Reset
   async function sendCode(event) {
     event.preventDefault();
     setBusy(true);
@@ -41,7 +41,7 @@ export default function ForgotPassword() {
     }
   }
 
-  // Verify the emailed code before allowing the password to be changed.
+  // Password Reset
   async function verifyCode(event) {
     event.preventDefault();
     setBusy(true);
@@ -61,7 +61,7 @@ export default function ForgotPassword() {
     }
   }
 
-  // Return to the email step and clear the previous verification state.
+  // Password Reset
   function changeEmail() {
     setStep("email");
     setCode("");

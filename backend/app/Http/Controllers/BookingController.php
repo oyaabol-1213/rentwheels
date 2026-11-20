@@ -11,6 +11,7 @@ use App\Models\BookingPaymentEvent;
 use App\Services\BookingPaymentService;
 use App\Support\Accounts;
 use App\Support\Money;
+use App\Support\VehicleInventory;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -22,10 +23,10 @@ use Illuminate\Support\Facades\Storage;
 
 class BookingController extends Controller
 {
-    // Customer vehicle and Tour Van reservations, availability, and cancellations.
+    // Bookings
     private const ADMIN_BLOCK = "An Admin/Super Admin can't book or rent a vehicle.";
 
-    // Philippine mobile number, e.g. 09123456789 or +639123456789 (spaces and dashes are removed first).
+    // Bookings
     private const PHONE_RULE = '/^(09|\+639)\d{9}$/';
 
     private function recordAudit(string $actorType, ?int $actorId, string $action, string $entityType, int $entityId, array $details = []): void
@@ -44,7 +45,7 @@ class BookingController extends Controller
         ]);
     }
 
-    /** Remove spaces, dashes and brackets so "0912 345 6789" passes the phone rule. */
+    // Bookings
     private function cleanPhones(Request $request, array $fields): void
     {
         foreach ($fields as $field) {
@@ -54,7 +55,7 @@ class BookingController extends Controller
         }
     }
 
-    // Dates already occupied by active Tour Van reservations.
+    // Bookings
     public function tourAvailability(Request $request)
     {
         $data = $request->validate([
@@ -77,7 +78,7 @@ class BookingController extends Controller
         ]);
     }
 
-    // Return the signed-in customer's vehicle and tour booking history.
+    // Bookings
     public function myBookings()
     {
         if (Accounts::isAdmin(Accounts::current())) {
@@ -175,13 +176,13 @@ class BookingController extends Controller
         ];
     }
 
-    // Customers may cancel only their own pending reservations.
+    // Bookings
     public function cancelVehicleBooking(VehicleBooking $booking, BookingPaymentService $payments)
     {
         return $this->cancelPendingBooking($booking, 'vehicle', $payments);
     }
 
-    // Cancel a tour reservation only when it belongs to the customer and is pending.
+    // Bookings
     public function cancelTourBooking(TourBooking $booking, BookingPaymentService $payments)
     {
         return $this->cancelPendingBooking($booking, 'tour', $payments);
@@ -252,7 +253,7 @@ class BookingController extends Controller
         });
     }
 
-    // Validate availability and create a vehicle reservation with server-calculated pricing.
+    // Bookings
     public function storeVehicle(Request $request, BookingPaymentService $payments)
     {
         if (Accounts::isAdmin(Accounts::current())) {
@@ -295,23 +296,15 @@ class BookingController extends Controller
 
         $result = DB::transaction(function () use ($data, $pickup, $return, $licenseImagePath, $paymentProofPath, $payments) {
             $vehicle = Vehicle::whereKey($data['vehicle_id'])->lockForUpdate()->firstOrFail();
-            if (strcasecmp($vehicle->status, 'Unavailable') === 0) {
+            if ($vehicle->stock_count <= 0 || strcasecmp($vehicle->status, 'Unavailable') === 0) {
                 return response()->json(['message' => 'This vehicle is currently unavailable.'], 422);
             }
 
-            $hasOverlap = VehicleBooking::where(function ($query) use ($vehicle) {
-                $query->where('vehicle_id', $vehicle->id)
-                    ->orWhere(function ($legacy) use ($vehicle) {
-                        $legacy->whereNull('vehicle_id')->where('vehicle_name', $vehicle->name);
-                    });
-            })
-                ->where('status', '!=', 'Cancelled')
-                ->where('pickup_date', '<=', $return->toDateString())
-                ->where('return_date', '>=', $pickup->toDateString())
-                ->exists();
+            $overlappingRanges = VehicleInventory::overlappingRanges($vehicle, $pickup, $return);
+            $peakReservations = VehicleInventory::peakReservations($overlappingRanges, $pickup, $return);
 
-            if ($hasOverlap) {
-                return response()->json(['message' => 'This vehicle is already booked for part of the selected dates.'], 422);
+            if ($peakReservations >= $vehicle->stock_count) {
+                return response()->json(['message' => 'No vehicles are available for part of the selected dates.'], 422);
             }
 
             $days = $pickup->diffInDays($return) + 1;
@@ -367,7 +360,7 @@ class BookingController extends Controller
         return $result;
     }
 
-    // Validate the Tour Van reservation, add-ons, and server-calculated total.
+    // Bookings
     public function storeTour(Request $request, BookingPaymentService $payments)
     {
         if (Accounts::isAdmin(Accounts::current())) {

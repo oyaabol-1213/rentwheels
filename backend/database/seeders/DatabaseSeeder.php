@@ -6,7 +6,7 @@ use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    // Intentionally empty: data lives in the existing vehicle_rentals database.
+    // Database Seeder
     public function run(): void
     {
     }

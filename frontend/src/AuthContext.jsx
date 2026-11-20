@@ -3,14 +3,14 @@ import api from "./api.js";
 
 const AuthContext = createContext(null);
 
-// Shared customer/admin session state and the login/sign-up drawer controls.
+// Authentication
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  // Which auth drawer panel is open: null | "login" | "signup"
+  // Authentication
   const [drawer, setDrawer] = useState(null);
 
-  // Restore the signed-in account when the app starts or refreshes.
+  // Authentication
   const refresh = useCallback(async () => {
     try {
       const { data } = await api.get("/me");
@@ -28,7 +28,7 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
-  // Login, sign-up, and logout keep account state in sync with Laravel.
+  // Authentication
   const login = useCallback(async (email, password) => {
     const { data } = await api.post("/login", { email, password });
     setUser(data.user);
@@ -37,7 +37,7 @@ export function AuthProvider({ children }) {
 
   const signup = useCallback(async (payload) => {
     const { data } = await api.post("/signup", payload);
-    // New accounts must verify their email first, so there is no signed-in user yet.
+    // Authentication
     if (data.user) setUser(data.user);
     return data;
   }, []);
@@ -47,7 +47,7 @@ export function AuthProvider({ children }) {
       await api.post("/logout");
     } finally {
       setUser(null);
-      // New session => new CSRF token for the next request
+      // Authentication
       await api.get("/me").catch(() => {});
     }
   }, []);

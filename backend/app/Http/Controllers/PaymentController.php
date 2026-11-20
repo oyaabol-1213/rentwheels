@@ -332,7 +332,7 @@ class PaymentController extends Controller
     private function bookingData(BookingPayment $payment, Model $booking): array
     {
         if ($payment->booking_type === 'vehicle') {
-            /** @var VehicleBooking $booking */
+            // Payments
             return [
                 'type' => 'Vehicle Rental',
                 'customer_name' => $booking->customer_name,
@@ -349,7 +349,7 @@ class PaymentController extends Controller
             ];
         }
 
-        /** @var TourBooking $booking */
+        // Payments
         return [
             'type' => 'Tour Van',
             'customer_name' => $booking->full_name,

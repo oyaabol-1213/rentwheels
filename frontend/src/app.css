@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
-/* Site-wide colors, typography, and layout defaults. */
+/* App Styles */
 :root {
   color: #101828;
   background: #f8fafc;
   font-family: "Segoe UI", sans-serif;
-  --rw-ease: cubic-bezier(0.22, 1, 0.36, 1); /* soft "slow-down" curve used for all slides */
+  --rw-ease: cubic-bezier(0.22, 1, 0.36, 1); /* App Styles */
 }
 
 html {
   scroll-behavior: smooth;
-  scrollbar-gutter: stable; /* keeps the page from jumping sideways when the login panel hides the scrollbar */
+  scrollbar-gutter: stable; /* App Styles */
 }
 
 html, body, #root {
@@ -61,7 +61,7 @@ html.dark textarea { background-color: #0f172a; color: #f8fafc; border-color: #4
 html.dark input::placeholder,
 html.dark textarea::placeholder { color: #94a3b8; }
 
-/* ---------- Animations ---------- */
+/* App Styles */
 
 @keyframes rw-fade-in {
   from { opacity: 0; }
@@ -78,8 +78,7 @@ html.dark textarea::placeholder { color: #94a3b8; }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Page change: only opacity changes, so the page below is never moved or re-laid out.
-   (No transform here on purpose: a transform on the wrapper would break position: fixed popups.) */
+/* App Styles */
 @keyframes rw-page-in {
   from { opacity: 0.4; }
   to { opacity: 1; }
@@ -99,7 +98,7 @@ html.dark textarea::placeholder { color: #94a3b8; }
 .rw-pop { animation: rw-pop 0.2s var(--rw-ease) both; }
 .rw-fade-in { animation: rw-fade-in 0.16s ease both; }
 
-/* Scroll reveal (see components/Reveal.jsx). A keyframe animation, so it always plays when the card appears. */
+/* App Styles */
 @keyframes rw-reveal {
   from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
@@ -134,14 +133,13 @@ html.dark textarea::placeholder { color: #94a3b8; }
   }
 }
 
-/* Small shared pieces: image zoom inside a card and the FAQ answer reveal. */
+/* App Styles */
 .rw-zoom { transition: transform 0.35s var(--rw-ease); }
 @media (hover: hover) {
   .group:hover .rw-zoom { transform: scale(1.05); }
 }
 
-/* Login / sign-up panel: each card state has its own keyframe animation (see AuthDrawer.jsx).
-   Keyframes start as soon as the class is applied, so the slide always plays. */
+/* App Styles */
 @keyframes rw-slide-in {
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
@@ -163,20 +161,20 @@ html.dark textarea::placeholder { color: #94a3b8; }
 .rw-overlay-in { animation: rw-fade-in 0.3s ease both; }
 .rw-overlay-out { animation: rw-fade-out 0.3s ease both; }
 
-/* Login / sign-up cards: the text inside fades up one line at a time once the card is on top. */
+/* App Styles */
 .rw-auth-card.is-active .rw-auth-item {
   animation: rw-fade-up 0.3s var(--rw-ease) both;
   animation-delay: calc(var(--i, 0) * 35ms + 150ms);
 }
 
-/* Buttons: a soft lift on hover and a small press effect on click. */
+/* App Styles */
 .rw-btn {
   transition: transform 0.12s var(--rw-ease), background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 .rw-btn:not(:disabled):hover { transform: translateY(-1px); }
 .rw-btn:not(:disabled):active { transform: scale(0.99); }
 
-/* Animated success check mark */
+/* App Styles */
 .rw-check-circle {
   stroke-dasharray: 166;
   stroke-dashoffset: 166;
@@ -192,4 +190,4 @@ html.dark textarea::placeholder { color: #94a3b8; }
   .rw-btn:not(:disabled):hover { transform: none; }
 }
 
-/* Animations always play (the old reduced-motion override hid every animation on laptops with Windows animation effects turned off). */
+/* App Styles */

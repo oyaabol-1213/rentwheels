@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-// Small React hooks shared by website pages.
+// React Hooks
 export function useDocumentTitle(title) {
   useEffect(() => {
     document.title = title;

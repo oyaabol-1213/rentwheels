@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** Vehicle rental records and their customer/vehicle relationships. */
+// Vehicle Booking
 class VehicleBooking extends Model
 {
     protected $table = 'vehicle_bookings';

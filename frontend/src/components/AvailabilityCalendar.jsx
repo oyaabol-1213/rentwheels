@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-// Shared vehicle/tour date picker with booked and out-of-range dates disabled.
+// Availability Calendar
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function toISODate(date) {
@@ -16,15 +16,20 @@ function parseLocalDate(value) {
   return new Date(year, month - 1, day);
 }
 
-function bookedSet(bookedRanges = [], bookedDates = []) {
+function bookedSet(bookedRanges = [], bookedDates = [], stockCount = 1) {
   const dates = new Set(bookedDates);
+  const reservationsByDate = new Map();
   bookedRanges.forEach(({ from, to }) => {
     const start = parseLocalDate(from);
     const end = parseLocalDate(to);
     if (!start || !end) return;
     for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
-      dates.add(toISODate(date));
+      const isoDate = toISODate(date);
+      reservationsByDate.set(isoDate, (reservationsByDate.get(isoDate) || 0) + 1);
     }
+  });
+  reservationsByDate.forEach((reserved, date) => {
+    if (reserved >= stockCount) dates.add(date);
   });
   return dates;
 }
@@ -34,6 +39,7 @@ export default function AvailabilityCalendar({
   onSelect,
   bookedRanges = [],
   bookedDates = [],
+  stockCount = 1,
   minDate = toISODate(new Date()),
   maxDate,
 }) {
@@ -44,7 +50,7 @@ export default function AvailabilityCalendar({
 
   const firstDay = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1).getDay();
   const daysInMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0).getDate();
-  const blocked = bookedSet(bookedRanges, bookedDates);
+  const blocked = bookedSet(bookedRanges, bookedDates, stockCount);
   const monthLabel = visibleMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   const firstDayOfCurrentMonth = `${minDate.slice(0, 7)}-01`;
 
@@ -89,7 +95,7 @@ export default function AvailabilityCalendar({
           const isPast = isoDate < minDate;
           const isTooFar = maxDate ? isoDate > maxDate : false;
           const isSelected = selectedDate === isoDate;
-          const disabled = isPast || isBooked || isTooFar;
+          const disabled = isPast || isBooked || isTooFar || stockCount <= 0;
 
           return (
             <button
@@ -122,7 +128,20 @@ export default function AvailabilityCalendar({
   );
 }
 
-export function rangeHasBookedDate(startDate, endDate, bookedRanges = []) {
+export function rangeAvailableStock(stockCount, startDate, endDate, bookedRanges = []) {
+  if (!startDate || !endDate || endDate < startDate) return stockCount;
+  const start = parseLocalDate(startDate);
+  const end = parseLocalDate(endDate);
+  let available = stockCount;
+  for (const date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
+    const isoDate = toISODate(date);
+    const reserved = bookedRanges.filter((range) => range.from <= isoDate && range.to >= isoDate).length;
+    available = Math.min(available, stockCount - reserved);
+  }
+  return Math.max(0, available);
+}
+
+export function rangeHasBookedDate(startDate, endDate, bookedRanges = [], stockCount = 1) {
   if (!startDate || !endDate || endDate < startDate) return false;
-  return bookedRanges.some((range) => range.from <= endDate && range.to >= startDate);
+  return rangeAvailableStock(stockCount, startDate, endDate, bookedRanges) === 0;
 }

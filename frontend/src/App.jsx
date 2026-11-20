@@ -15,7 +15,7 @@ import VerifyEmail from "./pages/VerifyEmail.jsx";
 import BicolRouteBoard from "./pages/BicolRouteBoard.jsx";
 import GcashPayment from "./pages/GcashPayment.jsx";
 
-// Shared route table for the public site, customer account pages, and admin panel.
+// App Routes
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
@@ -29,9 +29,9 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
-      {/* The wrapper is keyed by the path, so every page change replays a short fade (see .rw-page in app.css). */}
+      {/* App Routes */}
       <div key={pathname} className="rw-page">
-      {/* Page routes map each URL to its website screen; unknown paths return home. */}
+      {/* App Routes */}
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/vehicles" element={<Vehicles />} />

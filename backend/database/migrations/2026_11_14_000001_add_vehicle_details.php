@@ -4,10 +4,10 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-// Add optional comma-separated seat and specification details to vehicle records.
+// 2026_11_14_000001_add_vehicle_details
 return new class extends Migration
 {
-    // Preserve existing vehicle rows by making the new details field nullable.
+    // 2026_11_14_000001_add_vehicle_details
     public function up(): void
     {
         if (! Schema::hasColumn('vehicles', 'details')) {
@@ -17,7 +17,7 @@ return new class extends Migration
         }
     }
 
-    // Remove the catalog details field when rolling back this migration.
+    // 2026_11_14_000001_add_vehicle_details
     public function down(): void
     {
         if (Schema::hasColumn('vehicles', 'details')) {
