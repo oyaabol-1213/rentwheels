@@ -8,11 +8,12 @@
     <link rel="icon" href="/needs/carIcon-removebg-preview.png" />
     <script>
       try {
-        if (localStorage.getItem("rentwheels-theme") === "dark") {
+        if (localStorage.getItem("rentwheels-theme-v2") !== "light") {
           document.documentElement.classList.add("dark");
         }
       } catch {
-        // Theme storage may be disabled; the page defaults to light mode.
+        // Theme storage may be disabled; the page defaults to the dark liquid-gold look.
+        document.documentElement.classList.add("dark");
       }
     </script>
   </head>

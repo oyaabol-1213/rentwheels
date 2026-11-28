@@ -12,7 +12,7 @@ const LINKS = [
   { to: "/about", label: "About Us" },
 ];
 
-// Navigation
+// Site-wide navigation, responsive menu, account controls, and auth drawer trigger.
 export default function NavBar() {
   const { user, isLoggedIn, isAdmin, logout, openLogin } = useAuth();
   const { pathname } = useLocation();
@@ -38,11 +38,11 @@ export default function NavBar() {
     <>
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 shadow-sm">
         <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8" aria-label="Main navigation">
-          {/* Navigation */}
+          {/* Brand and mobile navigation menu. */}
           <Link className="flex min-w-0 items-center gap-3" to="/">
             <img className="h-11 w-11 shrink-0 object-contain" src="/needs/carIcon-removebg-preview.png" alt="RentWheels logo" />
             <span className="min-w-0">
-              <span className="block truncate text-lg font-bold leading-tight text-slate-900">RentWheels</span>
+              <span className="block truncate text-lg font-bold leading-tight rw-gold-text">RentWheels</span>
               <span className="block truncate text-[10px] uppercase tracking-[0.18em] text-slate-500">Bicol Tourist Van Rental</span>
             </span>
           </Link>
@@ -74,7 +74,7 @@ export default function NavBar() {
             <a href="#footer" onClick={handleContactClick} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-600 transition-colors duration-200 hover:bg-slate-100">Contact</a>
           </div>
 
-          {/* Navigation */}
+          {/* Account menu for signed-in users; login drawer button for visitors. */}
           <div className={`${menuOpen ? "flex" : "hidden"} items-center gap-2 sm:flex`}>
             <ThemeToggle />
             {isLoggedIn ? (
